@@ -10,6 +10,8 @@ import ProfileSettings from './pages/ProfileSettings';
 import FindRoommates from './pages/FindRoommates';
 import StudentPublicProfile from './pages/StudentPublicProfile';
 import AdminReports from './pages/AdminReports';
+import VerifyEmail from './pages/VerifyEmail';
+import ForgotPassword from './pages/ForgotPassword';
 
 function App() {
   return (
@@ -32,6 +34,8 @@ function App() {
             <Route path="/roommates" element={<FindRoommates />} />
             <Route path="/students/:id" element={<StudentPublicProfile />} />
             <Route path="/admin/reports" element={<AdminReports />} />
+            <Route path="/verify-email" element={<VerifyEmail />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
           </Routes>
         </main>
       </div>

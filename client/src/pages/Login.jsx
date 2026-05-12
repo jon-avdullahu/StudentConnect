@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
-import { apiUrl } from '../api';
+import { apiUrl, resendVerificationEmail } from '../api';
 import { useLocale } from '../context/LocaleContext';
 
 export default function Login() {
@@ -9,6 +9,8 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [emailNotVerified, setEmailNotVerified] = useState(false);
+  const [resentVerification, setResentVerification] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const from = typeof location.state?.from === 'string' ? location.state.from : '/';
@@ -17,6 +19,8 @@ export default function Login() {
     e.preventDefault();
     setIsLoading(true);
     setError('');
+    setEmailNotVerified(false);
+    setResentVerification(false);
     try {
       const res = await fetch(apiUrl('/api/auth/login'), {
         method: 'POST',
@@ -24,7 +28,12 @@ export default function Login() {
         body: JSON.stringify({ email, password })
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (!res.ok) {
+        if (data.emailNotVerified) {
+          setEmailNotVerified(true);
+        }
+        throw new Error(data.error);
+      }
       
       localStorage.setItem('token', data.token);
       localStorage.setItem('user', JSON.stringify(data.user));
@@ -34,6 +43,16 @@ export default function Login() {
       setError(err.message);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    try {
+      await resendVerificationEmail(email);
+      setResentVerification(true);
+    } catch {
+      // anti-enumeration: always show success
+      setResentVerification(true);
     }
   };
 
@@ -53,7 +72,27 @@ export default function Login() {
           <p className="text-slate-500 font-medium">{t('login.subtitle')}</p>
         </div>
         
-        {error && <div className="relative z-10 bg-red-50 border border-red-100 text-red-600 px-5 py-4 rounded-2xl mb-8 text-sm font-bold shadow-sm" role="alert">{error}</div>}
+        {error && (
+          <div className="relative z-10 bg-red-50 border border-red-100 text-red-600 px-5 py-4 rounded-2xl mb-4 text-sm font-bold shadow-sm" role="alert">
+            {error}
+          </div>
+        )}
+        {emailNotVerified && (
+          <div className="relative z-10 bg-amber-50 border border-amber-200 text-amber-800 px-5 py-4 rounded-2xl mb-6 text-sm font-semibold shadow-sm">
+            <p className="mb-2">📧 Please verify your email before logging in.</p>
+            {resentVerification ? (
+              <p className="text-emerald-700 font-bold">✓ Verification link sent — check your inbox!</p>
+            ) : (
+              <button
+                type="button"
+                onClick={handleResendVerification}
+                className="text-amber-900 underline font-bold hover:no-underline"
+              >
+                Resend verification email
+              </button>
+            )}
+          </div>
+        )}
         
         <form className="relative z-10 space-y-7" onSubmit={handleLogin}>
           <div>
@@ -69,7 +108,12 @@ export default function Login() {
             />
           </div>
           <div>
-            <label htmlFor="login-password" className="text-sm font-bold text-slate-700 block mb-2 px-1">{t('login.password')}</label>
+            <div className="flex items-center justify-between mb-2 px-1">
+              <label htmlFor="login-password" className="text-sm font-bold text-slate-700">{t('login.password')}</label>
+              <Link to="/forgot-password" className="text-xs font-bold text-blue-600 hover:text-blue-700 transition-colors">
+                Forgot password?
+              </Link>
+            </div>
             <input 
               id="login-password"
               type="password" 

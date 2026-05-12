@@ -195,6 +195,57 @@ class TeamModel {
       client.release();
     }
   }
+
+  /**
+   * Remove a user from their team.
+   * - Cancels any pending invitation they are part of.
+   * - Deletes the team entirely if it becomes empty after removal.
+   * Returns { ok: true, team_id, partner_id | null }.
+   */
+  static async leaveTeam(userId) {
+    const teamRow = await this.getTeamForUser(userId);
+    if (!teamRow) return { ok: false, reason: 'not_in_team' };
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      // Find partner (the other member) before we remove ourselves
+      const membersRes = await client.query(
+        `SELECT user_id FROM team_members WHERE team_id = $1 AND user_id <> $2`,
+        [teamRow.id, userId]
+      );
+      const partnerId = membersRes.rows[0]?.user_id ?? null;
+
+      // Cancel any pending invitations for this team
+      await client.query(
+        `UPDATE team_invitations SET status = 'cancelled'
+         WHERE team_id = $1 AND status = 'pending'`,
+        [teamRow.id]
+      );
+
+      // Remove the user from the team
+      await client.query(`DELETE FROM team_members WHERE team_id = $1 AND user_id = $2`, [teamRow.id, userId]);
+
+      // If team is now empty, delete it entirely (cascades to team_members + invitations)
+      const remaining = await client.query(
+        `SELECT COUNT(*)::int AS c FROM team_members WHERE team_id = $1`,
+        [teamRow.id]
+      );
+      if (remaining.rows[0].c === 0) {
+        await client.query(`DELETE FROM teams WHERE id = $1`, [teamRow.id]);
+      }
+
+      await client.query('COMMIT');
+      return { ok: true, team_id: teamRow.id, partner_id: partnerId };
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
 }
 
 module.exports = TeamModel;
+

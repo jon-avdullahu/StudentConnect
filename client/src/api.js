@@ -166,3 +166,39 @@ export async function declineTeamInvitation(invitationId) {
 export function notifyTeamUpdated() {
   window.dispatchEvent(new Event('studentconnect-team'));
 }
+
+export async function leaveTeam() {
+  const res = await fetch(`${API_BASE}/api/teams/leave`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function resendVerificationEmail(email) {
+  const res = await fetch(`${API_BASE}/api/auth/resend-verification`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function forgotPassword(email) {
+  const res = await fetch(`${API_BASE}/api/auth/forgot-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function resetPassword(email, code, newPassword) {
+  const res = await fetch(`${API_BASE}/api/auth/reset-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code, newPassword }),
+  });
+  return parseJsonResponse(res);
+}
+
