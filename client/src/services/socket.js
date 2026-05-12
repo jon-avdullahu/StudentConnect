@@ -29,8 +29,7 @@ export function connectSocket(token) {
   });
 
   _socket.on('connect_error', (err) => {
-    // Silently swallow auth errors — user may have an expired token
-    if (process.env.NODE_ENV !== 'production') {
+    if (import.meta.env.DEV) {
       console.warn('[socket] connect error:', err.message);
     }
   });
