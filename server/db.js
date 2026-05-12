@@ -89,6 +89,31 @@ const initDb = async () => {
         EXCEPTION
           WHEN duplicate_column THEN NULL;
         END;
+        BEGIN
+          ALTER TABLE users ADD COLUMN email_verified BOOLEAN DEFAULT FALSE;
+        EXCEPTION
+          WHEN duplicate_column THEN NULL;
+        END;
+        BEGIN
+          ALTER TABLE users ADD COLUMN verification_token VARCHAR(255);
+        EXCEPTION
+          WHEN duplicate_column THEN NULL;
+        END;
+        BEGIN
+          ALTER TABLE users ADD COLUMN verification_token_expires TIMESTAMPTZ;
+        EXCEPTION
+          WHEN duplicate_column THEN NULL;
+        END;
+        BEGIN
+          ALTER TABLE users ADD COLUMN password_reset_code VARCHAR(10);
+        EXCEPTION
+          WHEN duplicate_column THEN NULL;
+        END;
+        BEGIN
+          ALTER TABLE users ADD COLUMN password_reset_code_expires TIMESTAMPTZ;
+        EXCEPTION
+          WHEN duplicate_column THEN NULL;
+        END;
       END $$;
 
       CREATE TABLE IF NOT EXISTS listings (

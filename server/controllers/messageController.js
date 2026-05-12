@@ -3,6 +3,7 @@ const MessageModel = require('../models/messageModel');
 const ListingModel = require('../models/listingModel');
 const UserModel = require('../models/userModel');
 const TeamModel = require('../models/teamModel');
+const { emitToUser } = require('../services/socketService');
 
 async function enrichThreadWithInvitationStatus(rows) {
   const ids = [];
@@ -75,12 +76,16 @@ exports.getThread = async (req, res) => {
     const withInvites = await enrichThreadWithInvitationStatus(rawThread);
     const thread = await enrichThreadWithTeamLabels(withInvites);
 
-    const unreadIds = thread
-      .filter(msg => msg.receiver_id === req.userId && !msg.is_read)
-      .map(msg => msg.id);
+    const unreadMsgs = thread.filter(msg => msg.receiver_id === req.userId && !msg.is_read);
+    const unreadIds = unreadMsgs.map(msg => msg.id);
 
     if (unreadIds.length > 0) {
       await MessageModel.markAsRead(unreadIds);
+      // Notify each sender that their messages were read
+      const senderIds = [...new Set(unreadMsgs.map(msg => msg.sender_id))];
+      for (const senderId of senderIds) {
+        emitToUser(senderId, 'messages_read', { readBy: req.userId, messageIds: unreadIds });
+      }
     }
     res.json(thread);
   } catch (err) {
@@ -180,6 +185,12 @@ exports.createMessage = async (req, res) => {
 
     const msg = await MessageModel.createMessage(req.userId, receiverId, listingFk, text, 'text', null, teamIdForMessage);
     const enriched = (await enrichThreadWithTeamLabels([msg]))[0];
+
+    // Real-time: push the new message to the receiver and notify both sides to refresh conversations
+    emitToUser(receiverId, 'new_message', { from: req.userId, message: enriched });
+    emitToUser(req.userId, 'conversations_update', {});
+    emitToUser(receiverId, 'conversations_update', {});
+
     res.status(201).json(enriched);
   } catch (err) {
     console.error('Error sending message:', err);

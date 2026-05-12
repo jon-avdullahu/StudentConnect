@@ -2,6 +2,7 @@ const { pool } = require('../db');
 const TeamModel = require('../models/teamModel');
 const UserModel = require('../models/userModel');
 const MessageModel = require('../models/messageModel');
+const { emitToUser } = require('../services/socketService');
 
 const INVITE_LINE =
   'Team invite: hunt for housing together as a 2-person group. Tap Join team if you are in.';
@@ -70,6 +71,10 @@ exports.invite = async (req, res) => {
 
     await TeamModel.attachMessageToInvitation(invitationId, msg.id);
 
+    // Real-time: push the new invite message to the invitee
+    emitToUser(peerId, 'new_message', { from: inviterId, message: msg });
+    emitToUser(peerId, 'team_update', { action: 'invited' });
+
     res.status(201).json({ invitation_id: invitationId, team_id: teamId, message: msg });
   } catch (err) {
     console.error('team invite:', err);
@@ -97,6 +102,7 @@ exports.decline = async (req, res) => {
       team_id: result.team_id,
     });
 
+    emitToUser(result.inviter_id, 'team_update', { action: 'declined' });
     res.json({ ok: true });
   } catch (err) {
     console.error('team decline:', err);
@@ -124,6 +130,7 @@ exports.cancel = async (req, res) => {
       team_id: result.team_id,
     });
 
+    emitToUser(result.invitee_id, 'team_update', { action: 'cancelled' });
     res.json({ ok: true });
   } catch (err) {
     console.error('team cancel:', err);
@@ -164,10 +171,38 @@ exports.accept = async (req, res) => {
       team_id: result.team_id,
     });
 
+    // Real-time: notify both members their team is now complete
+    emitToUser(inviterId, 'team_update', { action: 'accepted', team_id: result.team_id });
+    emitToUser(inviteeId, 'team_update', { action: 'accepted', team_id: result.team_id });
+
     const team = await TeamModel.getMyTeamPayload(inviteeId);
     res.json({ ok: true, team });
   } catch (err) {
     console.error('team accept:', err);
     res.status(500).json({ error: 'Failed to join team.' });
+  }
+};
+
+exports.leave = async (req, res) => {
+  try {
+    const me = await UserModel.findById(req.userId);
+    if (!me || me.role !== 'student') {
+      return res.status(403).json({ error: 'Only students can leave a team.' });
+    }
+
+    const result = await TeamModel.leaveTeam(req.userId);
+    if (!result.ok) {
+      return res.status(400).json({ error: 'You are not currently in a team.' });
+    }
+
+    // Notify partner (if any) in real-time
+    if (result.partner_id) {
+      emitToUser(result.partner_id, 'team_update', { action: 'partner_left', team_id: result.team_id });
+    }
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('team leave:', err);
+    res.status(500).json({ error: 'Failed to leave team.' });
   }
 };

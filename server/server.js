@@ -1,8 +1,10 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
 const { createApp } = require('./app');
 const { initDb } = require('./db');
+const socketService = require('./services/socketService');
 
 const PORT = process.env.PORT || 5001;
 
@@ -15,11 +17,14 @@ if (!fs.existsSync(uploadsDir)) {
 }
 
 const app = createApp();
+// Wrap Express in a plain HTTP server so socket.io can share the same port.
+const httpServer = http.createServer(app);
+socketService.init(httpServer);
 
 const start = async () => {
   try {
     await initDb();
-    app.listen(PORT, () => {
+    httpServer.listen(PORT, () => {
       console.log(`Server running on port ${PORT} (NODE_ENV=${process.env.NODE_ENV || 'development'})`);
     });
   } catch (err) {

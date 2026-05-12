@@ -12,6 +12,7 @@ import {
 } from '../api';
 import { useLocale } from '../context/LocaleContext';
 import { useTeam } from '../context/TeamContext';
+import { getSocket } from '../services/socket';
 
 function parseMessageMetadata(msg) {
   const m = msg?.metadata;
@@ -77,7 +78,7 @@ export default function Messages() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useLocale();
-  const { team, refresh: refreshTeam } = useTeam();
+  const { team, refresh: refreshTeam, handleLeaveTeam, leaving: leavingTeam, onlineUsers } = useTeam();
   const seedPeerName = location.state?.peerName;
 
   const me = readMe();
@@ -98,6 +99,9 @@ export default function Messages() {
   const [error, setError] = useState('');
   const bottomRef = useRef(null);
   const [listingSendMode, setListingSendMode] = useState('self');
+  const [isPeerTyping, setIsPeerTyping] = useState(false);
+  const typingTimeoutRef = useRef(null);
+  const isTypingRef = useRef(false);
 
   const isStudent = String(me?.role || '')
     .toLowerCase()
@@ -206,7 +210,7 @@ export default function Messages() {
     };
   }, [myId, otherId, navigate, threadFetchOpts]);
 
-  /** Poll thread so the other party's messages appear without a full page refresh. */
+  /** Real-time: listen for socket-pushed events and refresh accordingly. Polling kept as fallback. */
   useEffect(() => {
     if (myId == null || !otherId || !Number.isFinite(otherId)) return;
     if (Number(otherId) === Number(myId)) return;
@@ -227,7 +231,20 @@ export default function Messages() {
       }
     };
 
-    const interval = setInterval(refreshThread, 4000);
+    // Socket-based real-time updates (preferred)
+    const onNewMsg = (e) => {
+      const { from } = e.detail || {};
+      if (Number(from) === Number(otherId)) {
+        refreshThread();
+        loadConversations();
+      }
+    };
+    const onConvUpdate = () => loadConversations();
+    window.addEventListener('studentconnect-new-message', onNewMsg);
+    window.addEventListener('studentconnect-conversations-update', onConvUpdate);
+
+    // Polling fallback (every 8s instead of 4s since socket handles most updates)
+    const interval = setInterval(refreshThread, 8000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') refreshThread();
     };
@@ -237,8 +254,63 @@ export default function Messages() {
       cancelled = true;
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('studentconnect-new-message', onNewMsg);
+      window.removeEventListener('studentconnect-conversations-update', onConvUpdate);
     };
-  }, [myId, otherId, threadFetchOpts]);
+  }, [myId, otherId, threadFetchOpts, loadConversations]);
+
+  /** Typing indicator: listen for peer typing events. */
+  useEffect(() => {
+    if (!otherId || !Number.isFinite(otherId)) return;
+    let clearTimer = null;
+
+    const onTyping = (e) => {
+      if (Number(e.detail?.from) !== Number(otherId)) return;
+      setIsPeerTyping(true);
+      clearTimeout(clearTimer);
+      // Auto-clear after 4 s in case stop event is missed
+      clearTimer = setTimeout(() => setIsPeerTyping(false), 4000);
+    };
+    const onStopped = (e) => {
+      if (Number(e.detail?.from) !== Number(otherId)) return;
+      clearTimeout(clearTimer);
+      setIsPeerTyping(false);
+    };
+
+    window.addEventListener('studentconnect-peer-typing', onTyping);
+    window.addEventListener('studentconnect-peer-stopped-typing', onStopped);
+    return () => {
+      clearTimeout(clearTimer);
+      window.removeEventListener('studentconnect-peer-typing', onTyping);
+      window.removeEventListener('studentconnect-peer-stopped-typing', onStopped);
+    };
+  }, [otherId]);
+
+  /** Read receipts: mark sent messages as read when peer opens thread. */
+  useEffect(() => {
+    const onRead = (e) => {
+      const { readBy, messageIds } = e.detail || {};
+      if (!readBy || !Array.isArray(messageIds) || messageIds.length === 0) return;
+      if (Number(readBy) !== Number(otherId)) return;
+      const idSet = new Set(messageIds.map(Number));
+      setThread((prev) =>
+        prev.map((m) => (idSet.has(Number(m.id)) ? { ...m, is_read: true } : m))
+      );
+    };
+    window.addEventListener('studentconnect-messages-read', onRead);
+    return () => window.removeEventListener('studentconnect-messages-read', onRead);
+  }, [otherId]);
+
+  /** Reset typing state when switching conversations. */
+  useEffect(() => {
+    setIsPeerTyping(false);
+    isTypingRef.current = false;
+    clearTimeout(typingTimeoutRef.current);
+    if (otherId && Number.isFinite(otherId)) {
+      const sock = getSocket();
+      if (sock?.connected) sock.emit('typing_stop', { toUserId: otherId });
+    }
+  }, [otherId]);
 
   useEffect(() => {
     if (!effectiveListingId) {
@@ -297,10 +369,34 @@ export default function Messages() {
     [conversations, otherId, seedPeerName, landlordLabel, t]
   );
 
+  const emitTyping = useCallback((typing) => {
+    if (!otherId || !Number.isFinite(otherId)) return;
+    const sock = getSocket();
+    if (!sock?.connected) return;
+    sock.emit(typing ? 'typing_start' : 'typing_stop', { toUserId: otherId });
+  }, [otherId]);
+
+  const handleDraftChange = useCallback((e) => {
+    setDraft(e.target.value);
+    if (!isTypingRef.current) {
+      isTypingRef.current = true;
+      emitTyping(true);
+    }
+    clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = setTimeout(() => {
+      isTypingRef.current = false;
+      emitTyping(false);
+    }, 2500);
+  }, [emitTyping]);
+
   const handleSend = async (e) => {
     e.preventDefault();
     const text = draft.trim();
     if (!text || !otherId || myId == null) return;
+    // Stop typing indicator before sending
+    clearTimeout(typingTimeoutRef.current);
+    isTypingRef.current = false;
+    emitTyping(false);
     setSending(true);
     setError('');
     try {
@@ -434,9 +530,14 @@ export default function Messages() {
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className={`font-bold truncate ${unread ? 'text-slate-900' : 'text-slate-700'}`}>
-                            {c.other_user_name}
-                          </span>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {onlineUsers.has(Number(c.other_user_id)) && (
+                              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                            )}
+                            <span className={`font-bold truncate ${unread ? 'text-slate-900' : 'text-slate-700'}`}>
+                              {c.other_user_name}
+                            </span>
+                          </div>
                           {c.last_message_time && (
                             <span className="text-xs text-slate-400 shrink-0 font-medium">
                               {new Date(c.last_message_time).toLocaleDateString(undefined, {
@@ -473,7 +574,12 @@ export default function Messages() {
             <div className="md:col-span-3 flex flex-col bg-white rounded-2xl border border-slate-100 shadow-sm min-h-[420px] md:min-h-[560px] max-h-[75vh]">
               <div className="px-4 py-4 border-b border-slate-100 flex flex-col gap-2 shrink-0">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-lg font-black text-slate-900 truncate">{peerName}</h2>
+                  <div className="flex items-center gap-2 min-w-0">
+                    {onlineUsers.has(Number(otherId)) && (
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0 shadow-sm shadow-emerald-400/50" title="Online" />
+                    )}
+                    <h2 className="text-lg font-black text-slate-900 truncate">{peerName}</h2>
+                  </div>
                   <Link
                     to="/messages"
                     className="hidden md:inline text-sm font-bold text-slate-400 hover:text-slate-600 shrink-0"
@@ -481,6 +587,9 @@ export default function Messages() {
                     {t('messages.closeThread')}
                   </Link>
                 </div>
+                {isPeerTyping && (
+                  <p className="text-xs font-semibold text-slate-400 italic">{peerName} is typing…</p>
+                )}
                 {listing?.title && (
                   <Link
                     to={`/listing/${listing.id}`}
@@ -626,14 +735,24 @@ export default function Messages() {
                             </p>
                           )}
                           <p className="text-sm font-medium whitespace-pre-wrap break-words">{msg.content}</p>
-                          <p
-                            className={`text-[10px] mt-1 font-semibold ${mine ? 'text-blue-100' : 'text-slate-400'}`}
-                          >
-                            {new Date(msg.timestamp).toLocaleString(undefined, {
-                              dateStyle: 'short',
-                              timeStyle: 'short',
-                            })}
-                          </p>
+                          <div className={`flex items-center gap-1 mt-1 ${mine ? 'justify-end' : 'justify-start'}`}>
+                            <p
+                              className={`text-[10px] font-semibold ${mine ? 'text-blue-100' : 'text-slate-400'}`}
+                            >
+                              {new Date(msg.timestamp).toLocaleString(undefined, {
+                                dateStyle: 'short',
+                                timeStyle: 'short',
+                              })}
+                            </p>
+                            {mine && (
+                              <span
+                                className={`text-[10px] font-bold ${msg.is_read ? 'text-emerald-300' : 'text-blue-200'}`}
+                                title={msg.is_read ? 'Read' : 'Sent'}
+                              >
+                                {msg.is_read ? '✓✓' : '✓'}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -644,7 +763,7 @@ export default function Messages() {
 
               <div className="shrink-0 border-t border-slate-100">
                 {isStudentDm && (
-                  <div className="px-4 pt-3">
+                  <div className="px-4 pt-3 flex flex-col gap-2">
                     <button
                       type="button"
                       disabled={invitingTeam || Boolean(team?.full) || !otherId}
@@ -654,7 +773,17 @@ export default function Messages() {
                       {invitingTeam ? t('messages.invitingTeam') : t('messages.inviteToTeam')}
                     </button>
                     {team?.full && (
-                      <p className="text-xs font-semibold text-slate-500 mt-2">{t('nav.teamFullHint')}</p>
+                      <>
+                        <p className="text-xs font-semibold text-slate-500">{t('nav.teamFullHint')}</p>
+                        <button
+                          type="button"
+                          disabled={leavingTeam}
+                          onClick={handleLeaveTeam}
+                          className="w-full sm:w-auto px-4 py-2.5 rounded-xl border-2 border-red-200 bg-red-50 text-red-700 text-sm font-black hover:bg-red-100 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+                        >
+                          {leavingTeam ? 'Leaving…' : '🚪 Leave Team'}
+                        </button>
+                      </>
                     )}
                   </div>
                 )}
@@ -692,7 +821,14 @@ export default function Messages() {
                 <form onSubmit={handleSend} className="p-4 flex gap-2">
                 <textarea
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={handleDraftChange}
+                  onBlur={() => {
+                    if (isTypingRef.current) {
+                      isTypingRef.current = false;
+                      clearTimeout(typingTimeoutRef.current);
+                      emitTyping(false);
+                    }
+                  }}
                   placeholder={t('messages.placeholder')}
                   rows={2}
                   className="flex-1 resize-none bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
