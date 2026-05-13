@@ -272,22 +272,6 @@ export async function fetchTeamLandlordConvos() {
   return parseJsonResponse(res);
 }
 
-export async function acceptTeamInvitation(invitationId) {
-  const res = await fetch(`${API_BASE}/api/teams/invitations/${invitationId}/accept`, {
-    method: 'POST',
-    headers: getAuthHeaders(),
-  });
-  return parseJsonResponse(res);
-}
-
-export async function declineTeamInvitation(invitationId) {
-  const res = await fetch(`${API_BASE}/api/teams/invitations/${invitationId}/decline`, {
-    method: 'POST',
-    headers: getAuthHeaders(),
-  });
-  return parseJsonResponse(res);
-}
-
 export async function cancelTeamInvitation(invitationId) {
   const res = await fetch(`${API_BASE}/api/teams/invitations/${invitationId}/cancel`, {
     method: 'POST',
