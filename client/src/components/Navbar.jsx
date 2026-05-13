@@ -105,7 +105,7 @@ export default function Navbar() {
                   }`}
                   title={team.full ? t('nav.teamFullHint') : t('nav.teamOpenHint')}
                 >
-                  {t('nav.teamPill', { n: team.member_count, max: team.member_count })}
+                  {t('nav.teamPill', { n: team.member_count, max: team.max ?? 6 })}
                   {team.full ? ` ${t('nav.teamFullSuffix')}` : ''}
                 </span>
               )}

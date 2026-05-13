@@ -1,5 +1,7 @@
 const { pool } = require('../db');
 
+const TEAM_MAX = 6;
+
 class TeamModel {
   /** Team where user is a member (most recent if multiple — should be at most one with our rules). */
   static async getTeamForUser(userId) {
@@ -27,9 +29,11 @@ class TeamModel {
     return result.rows;
   }
 
-  /** No longer used as a hard cap — teams are unlimited in size. */
-  static async userInFullTeam(_userId) {
-    return false;
+  /** Returns true when the user's team has reached the maximum size (TEAM_MAX). */
+  static async userInFullTeam(userId) {
+    const row = await this.getTeamForUser(userId);
+    if (!row) return false;
+    return row.member_count >= TEAM_MAX;
   }
 
   /** Both users already in the same team */
@@ -95,7 +99,9 @@ class TeamModel {
     return {
       id: team.id,
       member_count: team.member_count,
-      full: team.member_count >= 2, // "full" = at least 2 confirmed members (unlocks team features)
+      max: TEAM_MAX,
+      full: team.member_count >= 2,    // unlocks team features (messaging landlord as group etc.)
+      maxed: team.member_count >= TEAM_MAX, // true when no more members can be added
       members,
     };
   }
@@ -212,7 +218,14 @@ class TeamModel {
         await client.query('ROLLBACK');
         return { ok: false, reason: 'invalid' };
       }
-      // No hard cap — teams are unlimited in size.
+      const cnt = await client.query(
+        `SELECT COUNT(*)::int AS c FROM team_members WHERE team_id = $1`,
+        [row.team_id]
+      );
+      if (cnt.rows[0].c >= TEAM_MAX) {
+        await client.query('ROLLBACK');
+        return { ok: false, reason: 'full' };
+      }
       await client.query(`UPDATE team_invitations SET status = 'accepted' WHERE id = $1`, [invitationId]);
       await client.query(
         `INSERT INTO team_members (team_id, user_id) VALUES ($1, $2)
@@ -281,4 +294,5 @@ class TeamModel {
 }
 
 module.exports = TeamModel;
+module.exports.TEAM_MAX = TEAM_MAX;
 
