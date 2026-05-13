@@ -5,10 +5,10 @@ const MessageModel = require('../models/messageModel');
 const { emitToUser } = require('../services/socketService');
 
 const INVITE_LINE =
-  'Team invite: hunt for housing together as a 2-person group. Tap Join team if you are in.';
+  'Team invite: hunt for housing together as a group. Tap Join team if you are in.';
 
 const TEAM_COMPLETE_LINE =
-  'Team complete — you are a 2-person group (2/2). You can browse listings and message landlords together or on your own.';
+  'Team updated — a new member joined your group! You can browse listings and message landlords together or on your own.';
 
 exports.getMine = async (req, res) => {
   try {
@@ -38,20 +38,11 @@ exports.invite = async (req, res) => {
       return res.status(403).json({ error: 'Only students can form roommate teams.' });
     }
 
-    if (await TeamModel.userInFullTeam(inviterId)) {
-      return res.status(400).json({ error: 'You are already in a full team (2/2).' });
-    }
-    if (await TeamModel.userInFullTeam(peerId)) {
-      return res.status(400).json({ error: 'That student is already in a full team.' });
-    }
-    if (await TeamModel.sameFullTeam(inviterId, peerId)) {
+    if (await TeamModel.sameTeam(inviterId, peerId)) {
       return res.status(400).json({ error: 'You are already teammates.' });
     }
     if (await TeamModel.findPendingInviteBetween(inviterId, peerId)) {
-      return res.status(400).json({ error: 'You already invited this student.' });
-    }
-    if (await TeamModel.inviterHasPendingOutstandingTeam(inviterId)) {
-      return res.status(400).json({ error: 'You already have a pending team invitation. Wait for a response.' });
+      return res.status(400).json({ error: 'You already have a pending invitation to this student.' });
     }
     if (await TeamModel.inviteeHasPendingInvite(peerId)) {
       return res.status(400).json({ error: 'That student already has a pending team invitation.' });
@@ -62,7 +53,14 @@ exports.invite = async (req, res) => {
       return res.status(400).json({ error: 'Exchange at least one message before sending a team invite.' });
     }
 
-    const { teamId, invitationId } = await TeamModel.createTeamAndInvitation(inviterId, peerId);
+    // Reuse the inviter's existing team if they already have one; otherwise create a new team.
+    const existingTeam = await TeamModel.getTeamForUser(inviterId);
+    let teamId, invitationId;
+    if (existingTeam) {
+      ({ teamId, invitationId } = await TeamModel.addInvitationToExistingTeam(existingTeam.id, inviterId, peerId));
+    } else {
+      ({ teamId, invitationId } = await TeamModel.createTeamAndInvitation(inviterId, peerId));
+    }
 
     const msg = await MessageModel.createMessage(inviterId, peerId, null, INVITE_LINE, 'team_invite', {
       invitation_id: invitationId,
@@ -149,13 +147,6 @@ exports.accept = async (req, res) => {
     const me = await UserModel.findById(inviteeId);
     if (!me || me.role !== 'student') {
       return res.status(403).json({ error: 'Only students can join a team.' });
-    }
-
-    const existingTeam = await pool.query(`SELECT 1 FROM team_members WHERE user_id = $1 LIMIT 1`, [inviteeId]);
-    if (existingTeam.rowCount > 0) {
-      return res.status(400).json({
-        error: 'You already belong to a team. One team at a time is supported.',
-      });
     }
 
     const result = await TeamModel.acceptInvitation(invitationId, inviteeId);
