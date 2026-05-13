@@ -52,6 +52,10 @@ export function TeamProvider({ children }) {
       window.dispatchEvent(new Event('studentconnect-team'));
     });
 
+    socket.on('team_message', (payload) => {
+      window.dispatchEvent(new CustomEvent('studentconnect-team-message', { detail: payload }));
+    });
+
     socket.on('new_message', (payload) => {
       window.dispatchEvent(new CustomEvent('studentconnect-new-message', { detail: payload }));
     });

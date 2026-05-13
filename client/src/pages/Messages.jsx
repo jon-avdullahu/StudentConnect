@@ -151,10 +151,12 @@ export default function Messages() {
     .trim() === 'landlord';
 
 
-  const threadFetchOpts = useMemo(
-    () => (teamThreadParam ? { teamId: teamThreadParam } : {}),
-    [teamThreadParam]
-  );
+  const threadFetchOpts = useMemo(() => {
+    const opts = {};
+    if (teamThreadParam) opts.teamId = teamThreadParam;
+    if (listingId) opts.listingId = listingId;
+    return opts;
+  }, [teamThreadParam, listingId]);
 
   const listingIdFromThread = useMemo(
     () => pickListingIdFromThread(thread, isLandlord ? myId : otherId),
@@ -528,24 +530,28 @@ export default function Messages() {
     }
   };
 
-  const handleArchiveToggle = useCallback(async (targetOtherId, threadTeamId, currentlyArchived) => {
-    if (archiving) return;
-    setArchiving(true);
-    try {
-      const tid = threadTeamId != null ? Number(threadTeamId) : null;
-      if (currentlyArchived) {
-        await unarchiveConversation(targetOtherId, tid);
-      } else {
-        await archiveConversation(targetOtherId, tid);
-        if (Number(targetOtherId) === Number(otherId)) navigate('/messages');
+  const handleArchiveToggle = useCallback(
+    async (targetOtherId, threadTeamId, currentlyArchived, convListingId = null) => {
+      if (archiving) return;
+      setArchiving(true);
+      try {
+        const tid = threadTeamId != null ? Number(threadTeamId) : null;
+        const lid = convListingId != null ? Number(convListingId) : null;
+        if (currentlyArchived) {
+          await unarchiveConversation(targetOtherId, tid, lid);
+        } else {
+          await archiveConversation(targetOtherId, tid, lid);
+          if (Number(targetOtherId) === Number(otherId)) navigate('/messages');
+        }
+        await loadConversations();
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setArchiving(false);
       }
-      await loadConversations();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setArchiving(false);
-    }
-  }, [archiving, otherId, navigate, loadConversations]);
+    },
+    [archiving, otherId, navigate, loadConversations]
+  );
 
   if (myId == null) return null;
 
@@ -603,16 +609,22 @@ export default function Messages() {
                 {conversations.map((c) => {
                   const rowTeam = c.thread_team_id != null ? String(c.thread_team_id) : '';
                   const urlTeam = teamThreadParam || '';
+                  const rowListing = c.listing_id != null ? String(c.listing_id) : '';
+                  const urlListing = listingId || '';
                   const active =
                     Number(c.other_user_id) === Number(otherId) &&
-                    (c.thread_team_id == null ? !urlTeam : urlTeam ? rowTeam === urlTeam : true);
+                    (c.thread_team_id == null ? !urlTeam : urlTeam ? rowTeam === urlTeam : true) &&
+                    rowListing === urlListing;
                   const unread = c.unread_for_me;
                   const convKey =
-                    c.thread_team_id != null ? `team-${c.thread_team_id}` : `user-${c.other_user_id}`;
-                  const toPath =
                     c.thread_team_id != null
-                      ? `/messages/${c.other_user_id}?team=${c.thread_team_id}`
-                      : `/messages/${c.other_user_id}`;
+                      ? `team-${c.thread_team_id}-listing-${c.listing_id ?? 0}`
+                      : `user-${c.other_user_id}-listing-${c.listing_id ?? 0}`;
+                  const toPathParams = new URLSearchParams();
+                  if (c.thread_team_id != null) toPathParams.set('team', String(c.thread_team_id));
+                  if (c.listing_id != null) toPathParams.set('listing', String(c.listing_id));
+                  const toPathQs = toPathParams.toString();
+                  const toPath = `/messages/${c.other_user_id}${toPathQs ? `?${toPathQs}` : ''}`;
                   return (
                     <li key={convKey} className="group relative">
                       <Link
@@ -639,6 +651,11 @@ export default function Messages() {
                             </span>
                           )}
                         </div>
+                        {c.listing_title && (
+                          <p className="text-xs text-violet-600 font-medium truncate">
+                            {c.listing_title}
+                          </p>
+                        )}
                         <p className={`text-sm truncate ${unread ? 'text-slate-700 font-medium' : 'text-slate-500'}`}>
                           {c.last_message_content}
                         </p>
@@ -648,7 +665,7 @@ export default function Messages() {
                         type="button"
                         title={c.is_archived ? 'Move to Inbox' : 'Archive'}
                         disabled={archiving}
-                        onClick={() => handleArchiveToggle(c.other_user_id, c.thread_team_id, c.is_archived)}
+                        onClick={() => handleArchiveToggle(c.other_user_id, c.thread_team_id, c.is_archived, c.listing_id)}
                         className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 disabled:pointer-events-none"
                       >
                         {c.is_archived ? (
@@ -696,7 +713,7 @@ export default function Messages() {
                         type="button"
                         title={activeConvo.is_archived ? 'Move to Inbox' : 'Archive conversation'}
                         disabled={archiving}
-                        onClick={() => handleArchiveToggle(otherId, activeConvo.thread_team_id, activeConvo.is_archived)}
+                        onClick={() => handleArchiveToggle(otherId, activeConvo.thread_team_id, activeConvo.is_archived, activeConvo.listing_id)}
                         className="flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-slate-600 px-2 py-1.5 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-50"
                       >
                         {activeConvo.is_archived ? (

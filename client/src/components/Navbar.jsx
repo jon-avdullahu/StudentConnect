@@ -96,18 +96,27 @@ export default function Navbar() {
               >
                 {t('nav.messages')}
               </Link>
+              {isStudentRole(user) && (
+                <Link
+                  to="/team"
+                  className="text-sm font-bold text-slate-600 hover:text-violet-600 hover:bg-violet-50 px-2 sm:px-4 py-2 rounded-full transition-all"
+                >
+                  {t('nav.team') || 'Team'}
+                </Link>
+              )}
               {isStudentRole(user) && team && (
-                <span
-                  className={`inline-flex text-[11px] sm:text-xs font-black px-2 sm:px-2.5 py-1 rounded-full border whitespace-nowrap ${
-                    team.full
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                      : 'bg-amber-50 text-amber-900 border-amber-200'
+                <Link
+                  to="/team"
+                  className={`inline-flex text-[11px] sm:text-xs font-black px-2 sm:px-2.5 py-1 rounded-full border whitespace-nowrap transition-colors ${
+                    team.maxed
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                      : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
                   }`}
-                  title={team.full ? t('nav.teamFullHint') : t('nav.teamOpenHint')}
+                  title={team.maxed ? t('nav.teamFullHint') : t('nav.teamOpenHint')}
                 >
                   {t('nav.teamPill', { n: team.member_count, max: team.max ?? 6 })}
                   {team.full ? ` ${t('nav.teamFullSuffix')}` : ''}
-                </span>
+                </Link>
               )}
               <span className="text-sm font-semibold text-slate-700 hidden sm:block">
                 {t('nav.hey', { name: (user.full_name || '').split(' ')[0] || '' })}

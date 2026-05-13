@@ -73,7 +73,8 @@ exports.getThread = async (req, res) => {
       return res.status(400).json({ error: 'Invalid conversation user.' });
     }
     const teamQ = req.query.team;
-    const rawThread = await MessageModel.getThread(req.userId, otherId, { teamId: teamQ });
+    const listingQ = req.query.listing;
+    const rawThread = await MessageModel.getThread(req.userId, otherId, { teamId: teamQ, listingId: listingQ });
     const withInvites = await enrichThreadWithInvitationStatus(rawThread);
     const thread = await enrichThreadWithTeamLabels(withInvites);
 
@@ -219,7 +220,12 @@ exports.archiveConversation = async (req, res) => {
     const otherUserId = parseInt(req.body.other_user_id, 10);
     if (!Number.isFinite(otherUserId)) return res.status(400).json({ error: 'Invalid other_user_id.' });
     const teamId = req.body.team_id != null ? parseInt(req.body.team_id, 10) : 0;
-    await MessageModel.archiveConversation(req.userId, otherUserId, Number.isFinite(teamId) ? teamId : 0);
+    const listingId = req.body.listing_id != null ? parseInt(req.body.listing_id, 10) : 0;
+    await MessageModel.archiveConversation(
+      req.userId, otherUserId,
+      Number.isFinite(teamId) ? teamId : 0,
+      Number.isFinite(listingId) ? listingId : 0
+    );
     res.json({ archived: true });
   } catch (err) {
     console.error('archiveConversation error:', err);
@@ -232,7 +238,12 @@ exports.unarchiveConversation = async (req, res) => {
     const otherUserId = parseInt(req.body.other_user_id, 10);
     if (!Number.isFinite(otherUserId)) return res.status(400).json({ error: 'Invalid other_user_id.' });
     const teamId = req.body.team_id != null ? parseInt(req.body.team_id, 10) : 0;
-    await MessageModel.unarchiveConversation(req.userId, otherUserId, Number.isFinite(teamId) ? teamId : 0);
+    const listingId = req.body.listing_id != null ? parseInt(req.body.listing_id, 10) : 0;
+    await MessageModel.unarchiveConversation(
+      req.userId, otherUserId,
+      Number.isFinite(teamId) ? teamId : 0,
+      Number.isFinite(listingId) ? listingId : 0
+    );
     res.json({ archived: false });
   } catch (err) {
     console.error('unarchiveConversation error:', err);
