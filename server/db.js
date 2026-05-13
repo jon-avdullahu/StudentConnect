@@ -125,6 +125,18 @@ const initDb = async () => {
         END;
       END $$;
 
+      CREATE TABLE IF NOT EXISTS listings (
+        id SERIAL PRIMARY KEY,
+        owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        title VARCHAR(255) NOT NULL,
+        description TEXT NOT NULL,
+        price DECIMAL(10, 2) NOT NULL,
+        location_lat DECIMAL(10, 8),
+        location_lng DECIMAL(11, 8),
+        status VARCHAR(50) DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
       DO $$
       BEGIN
         BEGIN
@@ -149,18 +161,6 @@ const initDb = async () => {
           ALTER TABLE listings ADD COLUMN available_from DATE DEFAULT NULL;
         EXCEPTION WHEN duplicate_column THEN NULL; END;
       END $$;
-
-      CREATE TABLE IF NOT EXISTS listings (
-        id SERIAL PRIMARY KEY,
-        owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
-        title VARCHAR(255) NOT NULL,
-        description TEXT NOT NULL,
-        price DECIMAL(10, 2) NOT NULL,
-        location_lat DECIMAL(10, 8),
-        location_lng DECIMAL(11, 8),
-        status VARCHAR(50) DEFAULT 'active',
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
 
       CREATE TABLE IF NOT EXISTS photos (
         id SERIAL PRIMARY KEY,
