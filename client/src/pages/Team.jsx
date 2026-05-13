@@ -327,6 +327,38 @@ export default function Team() {
           {loadingInvites && receivedInvites.length === 0 && (
             <p className="text-slate-400 text-sm">Loading invitations…</p>
           )}
+
+          {/* Create team by inviting a student */}
+          <div className="mt-6 text-left border-t border-slate-100 pt-6">
+            <h3 className="text-sm font-black text-slate-700 mb-1">Create a team</h3>
+            <p className="text-xs text-slate-400 mb-3">Search for a student to invite — a team is created automatically.</p>
+            <input
+              type="text"
+              placeholder="Search by name…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-300 bg-slate-50"
+            />
+            {inviteError && <p className="text-red-500 text-xs mt-1">{inviteError}</p>}
+            {searching && <p className="text-slate-400 text-xs mt-2">Searching…</p>}
+            {searchResults.length > 0 && (
+              <ul className="mt-2 space-y-1 max-h-48 overflow-y-auto">
+                {searchResults.map((s) => (
+                  <li key={s.id} className="flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-slate-50">
+                    <span className="text-sm font-semibold text-slate-800">{s.full_name}</span>
+                    <button
+                      onClick={() => handleDirectInvite(s)}
+                      disabled={invitingId === s.id}
+                      className="px-3 py-1 text-xs font-black bg-violet-600 text-white rounded-lg hover:bg-violet-700 disabled:opacity-50"
+                    >
+                      {invitingId === s.id ? 'Inviting…' : 'Invite'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           {error && <p className="text-red-500 text-sm mt-2">{error}</p>}
         </div>
       </div>
