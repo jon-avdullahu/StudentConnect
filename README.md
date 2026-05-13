@@ -11,7 +11,7 @@
 ![PostgreSQL](https://img.shields.io/badge/postgres-16-4169E1?logo=postgresql&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-[**Live demo**](https://studentconnect-client.onrender.com) · [**API**](https://studentconnect-api.onrender.com) · [**Docs**](./docs/) · [**Bachelor thesis**](./Bachelor_Thesis.md)
+[**Live demo**](https://studentconnect-client.onrender.com) · [**API**](https://studentconnect-api.onrender.com) · [**Docs**](https://jon-avdullahu.github.io/StudentConnect)
 
 </div>
 
@@ -166,7 +166,7 @@ Full reference (22 endpoints across 7 route groups) is in [`docs/docs/backend-im
 
 ## Security
 
-A dedicated thesis chapter and a docs page cover this in detail ([`docs/docs/security.md`](./docs/docs/security.md)). Highlights:
+Full details in [`docs/docs/security.md`](./docs/docs/security.md). Highlights:
 
 - **Password hashing**: bcrypt, cost factor 10
 - **Sessions**: stateless JWT (HS256), 7-day expiry
@@ -177,7 +177,7 @@ A dedicated thesis chapter and a docs page cover this in detail ([`docs/docs/sec
 - **File uploads**: MIME whitelist (JPEG/PNG/WebP) + 5 MB per-file cap
 - **Anti-enumeration**: identical error messages for unknown email and wrong password
 
-Acknowledged limitations (token storage in `localStorage`, no email verification yet, no formal schema validator) are documented openly in the thesis Chapter 8.
+Acknowledged limitations: token storage in `localStorage`, no formal schema validator (zod planned).
 
 ## Project structure
 
@@ -206,8 +206,7 @@ StudentConnect/
 │   ├── workflows/ci.yml        # PR pipeline
 │   ├── workflows/deploy.yml    # Auto-deploy on main merge
 │   └── pull_request_template.md
-├── render.yaml                 # Render Blueprint — full infra-as-code
-└── Bachelor_Thesis.md          # Capstone thesis document
+└── render.yaml                 # Render Blueprint — full infra-as-code
 ```
 
 ## Team — ShieldSec
