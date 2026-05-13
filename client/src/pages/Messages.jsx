@@ -418,7 +418,11 @@ export default function Messages() {
     setSending(true);
     setError('');
     try {
-      await sendChatMessage({ receiver_id: otherId, content: text });
+      await sendChatMessage({
+        receiver_id: otherId,
+        listing_id: effectiveListingId || undefined,
+        content: text,
+      });
       const data = await fetchMessageThread(otherId, threadFetchOpts);
       setThread(Array.isArray(data) ? data : []);
       await loadConversations();
@@ -427,7 +431,7 @@ export default function Messages() {
     } finally {
       setSending(false);
     }
-  }, [otherId, myId, sending, emitTyping, threadFetchOpts, loadConversations]);
+  }, [otherId, myId, sending, emitTyping, threadFetchOpts, loadConversations, effectiveListingId]);
 
   const handleDraftChange = useCallback((e) => {
     setDraft(e.target.value);
