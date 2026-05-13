@@ -126,7 +126,7 @@ export default function ListingDetail() {
   };
 
   // Occupancy check
-  const teamSize = team ? (team.members?.length ?? (team.full ? 2 : 1)) : 1;
+  const teamSize = team ? (team.members?.length ?? team.member_count ?? 1) : 1;
   const maxOcc = listing.max_occupants;
   const occupancyBlocked = isStudent && maxOcc != null && teamSize > maxOcc;
 

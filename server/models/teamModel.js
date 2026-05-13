@@ -27,24 +27,27 @@ class TeamModel {
     return result.rows;
   }
 
-  static async userInFullTeam(userId) {
-    const row = await this.getTeamForUser(userId);
-    if (!row) return false;
-    return row.member_count >= 2;
+  /** No longer used as a hard cap — teams are unlimited in size. */
+  static async userInFullTeam(_userId) {
+    return false;
   }
 
-  /** Both users already in the same team with 2 members */
-  static async sameFullTeam(userA, userB) {
+  /** Both users already in the same team */
+  static async sameTeam(userA, userB) {
     const result = await pool.query(
       `SELECT t.id
        FROM teams t
        JOIN team_members tm1 ON tm1.team_id = t.id AND tm1.user_id = $1
        JOIN team_members tm2 ON tm2.team_id = t.id AND tm2.user_id = $2
-       WHERE (SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = t.id) >= 2
        LIMIT 1`,
       [userA, userB]
     );
     return result.rows[0] || null;
+  }
+
+  /** @deprecated use sameTeam */
+  static async sameFullTeam(userA, userB) {
+    return this.sameTeam(userA, userB);
   }
 
   /** Pending invitation from inviter to invitee */
@@ -92,7 +95,7 @@ class TeamModel {
     return {
       id: team.id,
       member_count: team.member_count,
-      full: team.member_count >= 2,
+      full: team.member_count >= 2, // "full" = at least 2 confirmed members (unlocks team features)
       members,
     };
   }
@@ -105,6 +108,16 @@ class TeamModel {
       [a, b]
     );
     return result.rowCount > 0;
+  }
+
+  /** Add a new invitation to an already-existing team (inviter already has teammates). */
+  static async addInvitationToExistingTeam(teamId, inviterId, inviteeId) {
+    const invRes = await pool.query(
+      `INSERT INTO team_invitations (team_id, inviter_id, invitee_id, status)
+       VALUES ($1, $2, $3, 'pending') RETURNING id`,
+      [teamId, inviterId, inviteeId]
+    );
+    return { teamId, invitationId: invRes.rows[0].id };
   }
 
   static async createTeamAndInvitation(inviterId, inviteeId) {
@@ -147,8 +160,32 @@ class TeamModel {
     if (!inv || inv.status !== 'pending' || inv.invitee_id !== inviteeId) {
       return { ok: false, reason: 'invalid' };
     }
-    await pool.query(`UPDATE team_invitations SET status = 'declined' WHERE id = $1`, [invitationId]);
-    return { ok: true, inviter_id: inv.inviter_id, invitee_id: inv.invitee_id, team_id: inv.team_id };
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`UPDATE team_invitations SET status = 'declined' WHERE id = $1`, [invitationId]);
+
+      // If the team has only the inviter (no accepted members besides them), dissolve it
+      // so the inviter isn't stuck and can accept other invitations or send new ones.
+      const accepted = await client.query(
+        `SELECT COUNT(*)::int AS c FROM team_members WHERE team_id = $1 AND user_id <> $2`,
+        [inv.team_id, inv.inviter_id]
+      );
+      if (accepted.rows[0].c === 0) {
+        // Solo team — remove inviter and delete the team
+        await client.query(`DELETE FROM team_members WHERE team_id = $1`, [inv.team_id]);
+        await client.query(`DELETE FROM teams WHERE id = $1`, [inv.team_id]);
+      }
+
+      await client.query('COMMIT');
+      return { ok: true, inviter_id: inv.inviter_id, invitee_id: inv.invitee_id, team_id: inv.team_id };
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
   }
 
   static async cancelInvitation(invitationId, inviterId) {
@@ -175,11 +212,7 @@ class TeamModel {
         await client.query('ROLLBACK');
         return { ok: false, reason: 'invalid' };
       }
-      const cnt = await client.query(`SELECT COUNT(*)::int AS c FROM team_members WHERE team_id = $1`, [row.team_id]);
-      if (cnt.rows[0].c >= 2) {
-        await client.query('ROLLBACK');
-        return { ok: false, reason: 'full' };
-      }
+      // No hard cap — teams are unlimited in size.
       await client.query(`UPDATE team_invitations SET status = 'accepted' WHERE id = $1`, [invitationId]);
       await client.query(
         `INSERT INTO team_members (team_id, user_id) VALUES ($1, $2)
