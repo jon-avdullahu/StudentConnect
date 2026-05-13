@@ -27,6 +27,7 @@ const TEAM_CHAT_TEMPLATES = [
   { id: 'apply',    text: "I think we should apply for this one." },
 ];
 
+
 function readMe() {
   try {
     const raw = localStorage.getItem('user');
@@ -218,6 +219,7 @@ export default function Team() {
       setSending(false);
     }
   };
+
 
   // ── Remove member ─────────────────────────────────────────────────────────
   const handleRemove = async (memberId, memberName) => {
