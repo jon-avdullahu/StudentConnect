@@ -219,13 +219,36 @@ const initDb = async () => {
         END;
       END $$;
 
+      CREATE TABLE IF NOT EXISTS team_messages (
+        id SERIAL PRIMARY KEY,
+        team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+        sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        content TEXT NOT NULL,
+        message_type VARCHAR(40) DEFAULT 'text',
+        metadata JSONB,
+        timestamp TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+      );
+
       CREATE TABLE IF NOT EXISTS archived_conversations (
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         other_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         team_id INTEGER NOT NULL DEFAULT 0,
+        listing_id INTEGER NOT NULL DEFAULT 0,
         archived_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-        PRIMARY KEY (user_id, other_user_id, team_id)
+        PRIMARY KEY (user_id, other_user_id, team_id, listing_id)
       );
+
+      -- Migration: add listing_id to pre-existing archived_conversations tables
+      DO $$ BEGIN
+        ALTER TABLE archived_conversations ADD COLUMN listing_id INTEGER NOT NULL DEFAULT 0;
+      EXCEPTION WHEN duplicate_column THEN NULL;
+      END $$;
+
+      DO $$ BEGIN
+        ALTER TABLE archived_conversations DROP CONSTRAINT IF EXISTS archived_conversations_pkey;
+        ALTER TABLE archived_conversations ADD PRIMARY KEY (user_id, other_user_id, team_id, listing_id);
+      EXCEPTION WHEN OTHERS THEN NULL;
+      END $$;
 
       CREATE TABLE IF NOT EXISTS reports (
         id SERIAL PRIMARY KEY,

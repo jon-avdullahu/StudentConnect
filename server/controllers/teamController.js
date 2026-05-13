@@ -3,7 +3,7 @@ const TeamModel = require('../models/teamModel');
 const { TEAM_MAX } = require('../models/teamModel');
 const UserModel = require('../models/userModel');
 const MessageModel = require('../models/messageModel');
-const { emitToUser } = require('../services/socketService');
+const { emitToUser, emitToTeam } = require('../services/socketService');
 
 const INVITE_LINE =
   `Team invite: hunt for housing together (up to ${TEAM_MAX} students). Tap Join team if you are in.`;
@@ -216,5 +216,166 @@ exports.leave = async (req, res) => {
   } catch (err) {
     console.error('team leave:', err);
     res.status(500).json({ error: 'Failed to leave team.' });
+  }
+};
+
+// ── Team Chat ─────────────────────────────────────────────────────────────────
+
+exports.getTeamChat = async (req, res) => {
+  try {
+    const team = await TeamModel.getTeamForUser(req.userId);
+    if (!team) return res.status(404).json({ error: 'You are not in a team.' });
+    const messages = await TeamModel.getTeamChat(team.id);
+    res.json({ messages });
+  } catch (err) {
+    console.error('getTeamChat:', err);
+    res.status(500).json({ error: 'Failed to load team chat.' });
+  }
+};
+
+exports.sendTeamMessage = async (req, res) => {
+  try {
+    const { content } = req.body;
+    if (!content || !String(content).trim()) {
+      return res.status(400).json({ error: 'Message cannot be empty.' });
+    }
+    if (String(content).length > 2000) {
+      return res.status(400).json({ error: 'Message too long.' });
+    }
+
+    const team = await TeamModel.getTeamForUser(req.userId);
+    if (!team) return res.status(404).json({ error: 'You are not in a team.' });
+
+    const msg = await TeamModel.addTeamMessage(team.id, req.userId, String(content).trim());
+    emitToTeam(team.id, 'team_message', msg);
+    res.status(201).json({ message: msg });
+  } catch (err) {
+    console.error('sendTeamMessage:', err);
+    res.status(500).json({ error: 'Failed to send message.' });
+  }
+};
+
+// ── Team Member Management ────────────────────────────────────────────────────
+
+exports.removeMember = async (req, res) => {
+  try {
+    const targetId = parseInt(req.params.userId, 10);
+    if (!Number.isFinite(targetId)) return res.status(400).json({ error: 'Invalid user.' });
+    if (targetId === req.userId) {
+      return res.status(400).json({ error: 'Use /leave to leave the team.' });
+    }
+
+    const team = await TeamModel.getTeamForUser(req.userId);
+    if (!team) return res.status(404).json({ error: 'You are not in a team.' });
+
+    // Verify target is actually in the same team
+    const targetTeam = await TeamModel.getTeamForUser(targetId);
+    if (!targetTeam || targetTeam.id !== team.id) {
+      return res.status(400).json({ error: 'That user is not in your team.' });
+    }
+
+    await TeamModel.removeTeamMember(team.id, targetId);
+
+    // Notify the removed member and remaining team members
+    emitToUser(targetId, 'team_update', { action: 'removed', team_id: team.id });
+    emitToTeam(team.id, 'team_update', { action: 'member_removed', removed_id: targetId });
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('removeMember:', err);
+    res.status(500).json({ error: 'Failed to remove member.' });
+  }
+};
+
+// ── Student Search (for invite) ───────────────────────────────────────────────
+
+exports.searchStudents = async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (q.length < 2) return res.json({ students: [] });
+    const students = await TeamModel.searchAvailableStudents(q, req.userId);
+    res.json({ students });
+  } catch (err) {
+    console.error('searchStudents:', err);
+    res.status(500).json({ error: 'Search failed.' });
+  }
+};
+
+// ── Landlord Conversations (team context) ─────────────────────────────────────
+
+exports.getLandlordConvos = async (req, res) => {
+  try {
+    const team = await TeamModel.getTeamForUser(req.userId);
+    if (!team) return res.json({ convos: [] });
+    const convos = await TeamModel.getTeamLandlordConversations(team.id);
+    res.json({ convos });
+  } catch (err) {
+    console.error('getLandlordConvos:', err);
+    res.status(500).json({ error: 'Failed to load landlord conversations.' });
+  }
+};
+
+// ── Get pending invitations for the logged-in user ────────────────────────────
+
+exports.getMyInvitations = async (req, res) => {
+  try {
+    const invitations = await TeamModel.getMyPendingInvitations(req.userId);
+    res.json({ invitations });
+  } catch (err) {
+    console.error('getMyInvitations:', err);
+    res.status(500).json({ error: 'Failed to load invitations.' });
+  }
+};
+
+// ── Direct invite (Team page — no prior-messaging requirement) ────────────────
+
+exports.directInvite = async (req, res) => {
+  try {
+    const peerId = parseInt(req.body.peer_id, 10);
+    if (!Number.isFinite(peerId) || peerId === req.userId) {
+      return res.status(400).json({ error: 'Invalid peer.' });
+    }
+
+    const me = await UserModel.findById(req.userId);
+    if (!me || me.role !== 'student') {
+      return res.status(403).json({ error: 'Only students can invite.' });
+    }
+    const peer = await UserModel.findById(peerId);
+    if (!peer || peer.role !== 'student') {
+      return res.status(400).json({ error: 'You can only invite other students.' });
+    }
+
+    if (await TeamModel.userInFullTeam(req.userId)) {
+      return res.status(400).json({ error: `Your team is already full (${TEAM_MAX}/${TEAM_MAX}).` });
+    }
+    const peerTeam = await TeamModel.getTeamForUser(peerId);
+    if (peerTeam) {
+      return res.status(400).json({ error: 'That student is already part of a team.' });
+    }
+    if (await TeamModel.sameTeam(req.userId, peerId)) {
+      return res.status(400).json({ error: 'You are already teammates.' });
+    }
+    if (await TeamModel.findPendingInviteBetween(req.userId, peerId)) {
+      return res.status(400).json({ error: 'You already have a pending invitation to this student.' });
+    }
+    if (await TeamModel.inviteeHasPendingInvite(peerId)) {
+      return res.status(400).json({ error: 'That student already has a pending team invitation.' });
+    }
+
+    const existingTeam = await TeamModel.getTeamForUser(req.userId);
+    let teamId, invitationId;
+    if (existingTeam) {
+      ({ teamId, invitationId } = await TeamModel.addInvitationToExistingTeam(existingTeam.id, req.userId, peerId));
+    } else {
+      ({ teamId, invitationId } = await TeamModel.createTeamAndInvitation(req.userId, peerId));
+    }
+
+    // Notify invitee in real-time
+    emitToUser(peerId, 'team_update', { action: 'invited', invitation_id: invitationId, team_id: teamId, inviter_name: me.full_name });
+
+    res.json({ ok: true, invitation_id: invitationId, team_id: teamId });
+  } catch (err) {
+    console.error('directInvite:', err);
+    res.status(500).json({ error: 'Failed to send invitation.' });
   }
 };

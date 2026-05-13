@@ -67,27 +67,28 @@ export async function fetchConversations({ archived = false } = {}) {
   return parseJsonResponse(res);
 }
 
-export async function archiveConversation(otherUserId, teamId = null) {
+export async function archiveConversation(otherUserId, teamId = null, listingId = null) {
   const res = await fetch(`${API_BASE}/api/messages/archive`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ other_user_id: otherUserId, team_id: teamId }),
+    body: JSON.stringify({ other_user_id: otherUserId, team_id: teamId, listing_id: listingId }),
   });
   return parseJsonResponse(res);
 }
 
-export async function unarchiveConversation(otherUserId, teamId = null) {
+export async function unarchiveConversation(otherUserId, teamId = null, listingId = null) {
   const res = await fetch(`${API_BASE}/api/messages/archive`, {
     method: 'DELETE',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ other_user_id: otherUserId, team_id: teamId }),
+    body: JSON.stringify({ other_user_id: otherUserId, team_id: teamId, listing_id: listingId }),
   });
   return parseJsonResponse(res);
 }
 
-export async function fetchMessageThread(chatUserId, { teamId } = {}) {
+export async function fetchMessageThread(chatUserId, { teamId, listingId } = {}) {
   const q = new URLSearchParams();
   if (teamId != null && teamId !== '') q.set('team', String(teamId));
+  if (listingId != null && listingId !== '') q.set('listing', String(listingId));
   const qs = q.toString();
   const res = await fetch(`${API_BASE}/api/messages/${chatUserId}${qs ? `?${qs}` : ''}`, {
     headers: getAuthHeaders(),
@@ -217,6 +218,80 @@ export async function resetPassword(email, code, newPassword) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, code, newPassword }),
+  });
+  return parseJsonResponse(res);
+}
+
+// ── Team Management ────────────────────────────────────────────────────────────
+
+export async function fetchTeamChat() {
+  const res = await fetch(`${API_BASE}/api/teams/chat`, { headers: getAuthHeaders() });
+  return parseJsonResponse(res);
+}
+
+export async function sendTeamMessage(content) {
+  const res = await fetch(`${API_BASE}/api/teams/chat`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ content }),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function removeTeamMember(userId) {
+  const res = await fetch(`${API_BASE}/api/teams/members/${userId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function searchStudentsForTeam(q) {
+  const res = await fetch(`${API_BASE}/api/teams/search?q=${encodeURIComponent(q)}`, {
+    headers: getAuthHeaders(),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function fetchMyInvitations() {
+  const res = await fetch(`${API_BASE}/api/teams/invitations`, { headers: getAuthHeaders() });
+  return parseJsonResponse(res);
+}
+
+export async function directInviteToTeam(peerId) {
+  const res = await fetch(`${API_BASE}/api/teams/direct-invite`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ peer_id: peerId }),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function fetchTeamLandlordConvos() {
+  const res = await fetch(`${API_BASE}/api/teams/landlord-convos`, { headers: getAuthHeaders() });
+  return parseJsonResponse(res);
+}
+
+export async function acceptTeamInvitation(invitationId) {
+  const res = await fetch(`${API_BASE}/api/teams/invitations/${invitationId}/accept`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function declineTeamInvitation(invitationId) {
+  const res = await fetch(`${API_BASE}/api/teams/invitations/${invitationId}/decline`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function cancelTeamInvitation(invitationId) {
+  const res = await fetch(`${API_BASE}/api/teams/invitations/${invitationId}/cancel`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
   });
   return parseJsonResponse(res);
 }

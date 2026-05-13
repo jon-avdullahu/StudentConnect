@@ -8,6 +8,7 @@
  */
 const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
+const { pool } = require('../db');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-in-production';
 
@@ -42,11 +43,37 @@ function init(httpServer) {
     }
   });
 
-  _io.on('connection', (socket) => {
+  _io.on('connection', async (socket) => {
     const uid = socket.userId;
 
     // Each user joins their own private room
     socket.join(`user:${uid}`);
+
+    // Join team room if the user is currently in a team
+    try {
+      const tRow = await pool.query(
+        'SELECT team_id FROM team_members WHERE user_id = $1 LIMIT 1',
+        [uid]
+      );
+      if (tRow.rows[0]) {
+        socket.join(`team:${tRow.rows[0].team_id}`);
+        socket._teamId = tRow.rows[0].team_id;
+      }
+    } catch { /* non-fatal */ }
+
+    // Allow clients to explicitly join/refresh their team room (after accepting an invite)
+    socket.on('join_team_room', async ({ teamId } = {}) => {
+      try {
+        const check = await pool.query(
+          'SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2',
+          [teamId, uid]
+        );
+        if (check.rowCount > 0) {
+          socket.join(`team:${teamId}`);
+          socket._teamId = teamId;
+        }
+      } catch { /* non-fatal */ }
+    });
 
     // ── Presence ──────────────────────────────────────────────────────────
     const prev = _onlineCount.get(uid) || 0;
@@ -104,4 +131,10 @@ function emitToUser(userId, event, data) {
   _io.to(`user:${userId}`).emit(event, data);
 }
 
-module.exports = { init, getIo, getOnlineUsers, emitToUser };
+/** Broadcast an event to all sockets in a team room. */
+function emitToTeam(teamId, event, data) {
+  if (!_io || !teamId) return;
+  _io.to(`team:${teamId}`).emit(event, data);
+}
+
+module.exports = { init, getIo, getOnlineUsers, emitToUser, emitToTeam };

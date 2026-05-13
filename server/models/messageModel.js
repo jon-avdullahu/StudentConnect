@@ -33,33 +33,35 @@ class MessageModel {
     return r.rows[0]?.team_id ?? null;
   }
 
-  static async archiveConversation(userId, otherUserId, teamId = 0) {
+  static async archiveConversation(userId, otherUserId, teamId = 0, listingId = 0) {
     await pool.query(
-      `INSERT INTO archived_conversations (user_id, other_user_id, team_id)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (user_id, other_user_id, team_id) DO NOTHING`,
-      [userId, otherUserId, teamId]
+      `INSERT INTO archived_conversations (user_id, other_user_id, team_id, listing_id)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, other_user_id, team_id, listing_id) DO NOTHING`,
+      [userId, otherUserId, teamId, listingId]
     );
   }
 
-  static async unarchiveConversation(userId, otherUserId, teamId = 0) {
+  static async unarchiveConversation(userId, otherUserId, teamId = 0, listingId = 0) {
     await pool.query(
-      `DELETE FROM archived_conversations WHERE user_id = $1 AND other_user_id = $2 AND team_id = $3`,
-      [userId, otherUserId, teamId]
+      `DELETE FROM archived_conversations
+       WHERE user_id = $1 AND other_user_id = $2 AND team_id = $3 AND listing_id = $4`,
+      [userId, otherUserId, teamId, listingId]
     );
   }
 
-  static async isArchived(userId, otherUserId, teamId = 0) {
+  static async isArchived(userId, otherUserId, teamId = 0, listingId = 0) {
     const r = await pool.query(
-      `SELECT 1 FROM archived_conversations WHERE user_id = $1 AND other_user_id = $2 AND team_id = $3`,
-      [userId, otherUserId, teamId]
+      `SELECT 1 FROM archived_conversations
+       WHERE user_id = $1 AND other_user_id = $2 AND team_id = $3 AND listing_id = $4`,
+      [userId, otherUserId, teamId, listingId]
     );
     return r.rowCount > 0;
   }
 
   static async getArchivedKeys(userId) {
     const r = await pool.query(
-      `SELECT other_user_id, team_id FROM archived_conversations WHERE user_id = $1`,
+      `SELECT other_user_id, team_id, listing_id FROM archived_conversations WHERE user_id = $1`,
       [userId]
     );
     return r.rows;
@@ -107,13 +109,17 @@ class MessageModel {
       WITH ranked AS (
         SELECT
           CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END AS other_user_id,
+          COALESCE(listing_id, 0) AS listing_id_key,
+          listing_id,
           id,
           content,
           timestamp,
           is_read,
           sender_id,
           ROW_NUMBER() OVER (
-            PARTITION BY CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END
+            PARTITION BY
+              CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END,
+              COALESCE(listing_id, 0)
             ORDER BY timestamp DESC
           ) AS rn
         FROM messages
@@ -122,6 +128,8 @@ class MessageModel {
       SELECT
         r.other_user_id,
         u.full_name AS other_user_name,
+        r.listing_id,
+        l.title AS listing_title,
         r.id AS last_message_id,
         r.content AS last_message_content,
         r.timestamp AS last_message_time,
@@ -129,6 +137,7 @@ class MessageModel {
         (r.sender_id <> $1 AND r.is_read = FALSE) AS unread_for_me
       FROM ranked r
       JOIN users u ON u.id = r.other_user_id
+      LEFT JOIN listings l ON l.id = r.listing_id
       WHERE r.rn = 1
       ORDER BY r.timestamp DESC
     `;
@@ -139,7 +148,7 @@ class MessageModel {
       .map((r) => ({ ...r, thread_team_id: null }));
 
     const archivedKeys = await MessageModel.getArchivedKeys(landlordId);
-    const archivedSet = new Set(archivedKeys.map((k) => `${k.other_user_id}:${k.team_id}`));
+    const archivedSet = new Set(archivedKeys.map((k) => `${k.other_user_id}:${k.team_id}:${k.listing_id ?? 0}`));
 
     const combined = [...teamConvoRows, ...directRows];
     combined.sort((a, b) => new Date(b.last_message_time) - new Date(a.last_message_time));
@@ -147,7 +156,8 @@ class MessageModel {
     return combined
       .map((c) => {
         const teamKey = c.thread_team_id != null ? c.thread_team_id : 0;
-        const isArc = archivedSet.has(`${c.other_user_id}:${teamKey}`);
+        const listKey = c.listing_id != null ? c.listing_id : 0;
+        const isArc = archivedSet.has(`${c.other_user_id}:${teamKey}:${listKey}`);
         return { ...c, is_archived: isArc };
       })
       .filter((c) => (archived ? c.is_archived : !c.is_archived));
@@ -166,13 +176,16 @@ class MessageModel {
       WITH ranked AS (
         SELECT
           CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END AS other_user_id,
+          listing_id,
           id,
           content,
           timestamp,
           is_read,
           sender_id,
           ROW_NUMBER() OVER (
-            PARTITION BY CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END
+            PARTITION BY
+              CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END,
+              COALESCE(listing_id, 0)
             ORDER BY timestamp DESC
           ) AS rn
         FROM messages
@@ -181,6 +194,8 @@ class MessageModel {
       SELECT
         r.other_user_id,
         u.full_name AS other_user_name,
+        r.listing_id,
+        l.title AS listing_title,
         r.id AS last_message_id,
         r.content AS last_message_content,
         r.timestamp AS last_message_time,
@@ -188,11 +203,15 @@ class MessageModel {
         (r.sender_id <> $1 AND r.is_read = FALSE) AS unread_for_me
       FROM ranked r
       JOIN users u ON u.id = r.other_user_id
+      LEFT JOIN listings l ON l.id = r.listing_id
       WHERE r.rn = 1
       ORDER BY r.timestamp DESC
     `;
     const result = await pool.query(query, [userId]);
-    const byPeer = new Map(result.rows.map((r) => [Number(r.other_user_id), { ...r, thread_team_id: null }]));
+    // Key by (other_user_id, listing_id) so each listing gets its own row
+    const byPeer = new Map(
+      result.rows.map((r) => [`${r.other_user_id}:${r.listing_id ?? 0}`, { ...r, thread_team_id: null }])
+    );
 
     const teamRow = await TeamModel.getTeamForUser(userId);
     if (teamRow && teamRow.member_count >= 2) {
@@ -223,21 +242,24 @@ class MessageModel {
           unread_for_me: unreadForMe,
           thread_team_id: null,
         };
-        const prev = byPeer.get(lid);
+        const listingKey = last.listing_id ?? 0;
+        const mapKey = `${lid}:${listingKey}`;
+        const prev = byPeer.get(mapKey);
         if (!prev || new Date(last.timestamp) > new Date(prev.last_message_time)) {
-          byPeer.set(lid, newRow);
+          byPeer.set(mapKey, { ...newRow, listing_id: last.listing_id ?? null });
         }
       }
     }
 
     const archivedKeys = await MessageModel.getArchivedKeys(userId);
-    const archivedSet = new Set(archivedKeys.map((k) => `${k.other_user_id}:${k.team_id}`));
+    const archivedSet = new Set(archivedKeys.map((k) => `${k.other_user_id}:${k.team_id}:${k.listing_id ?? 0}`));
 
     return [...byPeer.values()]
       .sort((a, b) => new Date(b.last_message_time) - new Date(a.last_message_time))
       .map((c) => {
         const teamKey = c.thread_team_id != null ? c.thread_team_id : 0;
-        const isArc = archivedSet.has(`${c.other_user_id}:${teamKey}`);
+        const listKey = c.listing_id != null ? c.listing_id : 0;
+        const isArc = archivedSet.has(`${c.other_user_id}:${teamKey}:${listKey}`);
         return { ...c, is_archived: isArc };
       })
       .filter((c) => (archived ? c.is_archived : !c.is_archived));
@@ -256,16 +278,28 @@ class MessageModel {
     );
     const peerRole = peerRes.rows[0]?.role || '';
 
+    const listingId =
+      opts.listingId != null && opts.listingId !== ''
+        ? parseInt(opts.listingId, 10)
+        : null;
+
     const simpleThread = async () => {
+      const params = [userId, chatUserId];
+      let listingFilter = '';
+      if (Number.isFinite(listingId)) {
+        params.push(listingId);
+        listingFilter = ` AND m.listing_id = $${params.length}`;
+      }
       const q = `
         SELECT m.*, u.full_name as sender_name
         FROM messages m
         JOIN users u ON u.id = m.sender_id
-        WHERE (m.sender_id = $1 AND m.receiver_id = $2)
-           OR (m.sender_id = $2 AND m.receiver_id = $1)
+        WHERE ((m.sender_id = $1 AND m.receiver_id = $2)
+           OR  (m.sender_id = $2 AND m.receiver_id = $1))
+        ${listingFilter}
         ORDER BY m.timestamp ASC
       `;
-      const result = await pool.query(q, [userId, chatUserId]);
+      const result = await pool.query(q, params);
       return result.rows;
     };
 
@@ -309,6 +343,13 @@ class MessageModel {
     const mids = members.map((m) => m.id);
     const teamId = teamRow.id;
 
+    const expandedParams = [userId, chatUserId, teamId, mids];
+    let listingClause = '';
+    if (Number.isFinite(listingId)) {
+      expandedParams.push(listingId);
+      listingClause = ` AND m.listing_id = $${expandedParams.length}`;
+    }
+
     const expanded = await pool.query(
       `SELECT m.*, u.full_name AS sender_name
        FROM messages m
@@ -335,8 +376,9 @@ class MessageModel {
            ) = $3
          )
        )
+       ${listingClause}
        ORDER BY m.timestamp ASC`,
-      [userId, chatUserId, teamId, mids]
+      expandedParams
     );
 
     return expanded.rows;

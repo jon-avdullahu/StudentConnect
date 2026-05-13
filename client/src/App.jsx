@@ -7,6 +7,7 @@ import CreateListing from './pages/CreateListing';
 import ListingDetail from './pages/ListingDetail';
 import EditListing from './pages/EditListing';
 import Messages from './pages/Messages';
+import Team from './pages/Team';
 import ProfileSettings from './pages/ProfileSettings';
 import FindRoommates from './pages/FindRoommates';
 import StudentPublicProfile from './pages/StudentPublicProfile';
@@ -32,6 +33,7 @@ function App() {
             <Route path="/listing/:id/edit" element={<EditListing />} />
             <Route path="/messages" element={<Messages />} />
             <Route path="/messages/:userId" element={<Messages />} />
+            <Route path="/team" element={<Team />} />
             <Route path="/settings" element={<ProfileSettings />} />
             <Route path="/roommates" element={<FindRoommates />} />
             <Route path="/students/:id" element={<StudentPublicProfile />} />

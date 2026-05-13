@@ -242,6 +242,113 @@ class TeamModel {
     }
   }
 
+  /** Latest N team-internal chat messages (ascending order for display). */
+  static async getTeamChat(teamId, limit = 200) {
+    const result = await pool.query(
+      `SELECT tm.*, u.full_name AS sender_name
+       FROM team_messages tm
+       JOIN users u ON u.id = tm.sender_id
+       WHERE tm.team_id = $1
+       ORDER BY tm.timestamp ASC
+       LIMIT $2`,
+      [teamId, limit]
+    );
+    return result.rows;
+  }
+
+  static async addTeamMessage(teamId, senderId, content, messageType = 'text', metadata = null) {
+    const result = await pool.query(
+      `INSERT INTO team_messages (team_id, sender_id, content, message_type, metadata)
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [teamId, senderId, content, messageType, metadata ? JSON.stringify(metadata) : null]
+    );
+    const row = result.rows[0];
+    const userRes = await pool.query('SELECT full_name FROM users WHERE id = $1', [senderId]);
+    return { ...row, sender_name: userRes.rows[0]?.full_name || '' };
+  }
+
+  /** Remove a member from a team (called by another member or the user themselves). */
+  static async removeTeamMember(teamId, targetUserId) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `UPDATE team_invitations SET status = 'cancelled'
+         WHERE team_id = $1 AND status = 'pending'
+           AND (inviter_id = $2 OR invitee_id = $2)`,
+        [teamId, targetUserId]
+      );
+      await client.query('DELETE FROM team_members WHERE team_id = $1 AND user_id = $2', [teamId, targetUserId]);
+      const remaining = await client.query(
+        'SELECT COUNT(*)::int AS c FROM team_members WHERE team_id = $1',
+        [teamId]
+      );
+      if (remaining.rows[0].c === 0) {
+        await client.query('DELETE FROM teams WHERE id = $1', [teamId]);
+      }
+      await client.query('COMMIT');
+      return { ok: true, teamId };
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** Search students who are not in any team (for direct invite from Team page). */
+  static async searchAvailableStudents(query, excludeUserId) {
+    const pattern = `%${query}%`;
+    const result = await pool.query(
+      `SELECT u.id, u.full_name
+       FROM users u
+       WHERE LOWER(TRIM(u.role)) = 'student'
+         AND u.id <> $1
+         AND NOT EXISTS (SELECT 1 FROM team_members tm WHERE tm.user_id = u.id)
+         AND (u.full_name ILIKE $2 OR u.email ILIKE $2)
+       ORDER BY u.full_name
+       LIMIT 20`,
+      [excludeUserId, pattern]
+    );
+    return result.rows;
+  }
+
+  /** Get all pending invitations where the user is inviter OR invitee. */
+  static async getMyPendingInvitations(userId) {
+    const result = await pool.query(
+      `SELECT ti.*,
+              inv.full_name AS inviter_name,
+              inv2.full_name AS invitee_name
+       FROM team_invitations ti
+       JOIN users inv  ON inv.id  = ti.inviter_id
+       JOIN users inv2 ON inv2.id = ti.invitee_id
+       WHERE (ti.inviter_id = $1 OR ti.invitee_id = $1)
+         AND ti.status = 'pending'
+       ORDER BY ti.created_at DESC`,
+      [userId]
+    );
+    return result.rows;
+  }
+
+  /** Landlords the team has messaged as a team (for Team page quick links). */
+  static async getTeamLandlordConversations(teamId) {
+    const result = await pool.query(
+      `SELECT DISTINCT ON (m.receiver_id, COALESCE(m.listing_id, 0))
+              m.receiver_id AS landlord_id,
+              u.full_name   AS landlord_name,
+              m.listing_id,
+              l.title       AS listing_title,
+              m.timestamp   AS last_message_time
+       FROM messages m
+       JOIN users u ON u.id = m.receiver_id
+       LEFT JOIN listings l ON l.id = m.listing_id
+       WHERE m.team_id = $1
+       ORDER BY m.receiver_id, COALESCE(m.listing_id, 0), m.timestamp DESC`,
+      [teamId]
+    );
+    return result.rows;
+  }
+
   /**
    * Remove a user from their team.
    * - Cancels any pending invitation they are part of.
