@@ -1,38 +1,19 @@
 const { pool } = require('../db');
 const TeamModel = require('./teamModel');
 
+/**
+ * Messaging model.
+ *
+ * Conversations are split along two independent axes:
+ *   - team_id IS NULL    → "solo" thread: just sender ↔ receiver
+ *   - team_id IS NOT NULL → "team" thread: between a team's members (collectively)
+ *                           and the counterparty (landlord)
+ *
+ * The same (student, landlord, listing) pair can therefore have *two* threads
+ * — one private and one as a team representative — and each conversation cell
+ * in the UI corresponds to one of them.
+ */
 class MessageModel {
-  /** All messages between landlord and any member of a roommate team (one shared "group" thread). */
-  static async getLandlordTeamThread(landlordId, teamId) {
-    const result = await pool.query(
-      `WITH mids AS (SELECT user_id FROM team_members WHERE team_id = $2)
-       SELECT m.*, u.full_name AS sender_name
-       FROM messages m
-       JOIN users u ON u.id = m.sender_id
-       WHERE (
-         (m.sender_id = $1 AND m.receiver_id IN (SELECT user_id FROM mids))
-         OR (m.sender_id IN (SELECT user_id FROM mids) AND m.receiver_id = $1)
-       )
-       ORDER BY m.timestamp ASC`,
-      [landlordId, teamId]
-    );
-    return result.rows;
-  }
-
-  /** If this student is on a team that has sent a team-tagged message to the landlord, return that team id. */
-  static async resolveLandlordTeamForStudent(landlordId, studentId) {
-    const r = await pool.query(
-      `SELECT m.team_id
-       FROM messages m
-       INNER JOIN team_members tm ON tm.team_id = m.team_id AND tm.user_id = $2
-       WHERE m.receiver_id = $1 AND m.team_id IS NOT NULL
-       ORDER BY m.timestamp DESC
-       LIMIT 1`,
-      [landlordId, studentId]
-    );
-    return r.rows[0]?.team_id ?? null;
-  }
-
   static async archiveConversation(userId, otherUserId, teamId = 0, listingId = 0) {
     await pool.query(
       `INSERT INTO archived_conversations (user_id, other_user_id, team_id, listing_id)
@@ -67,101 +48,7 @@ class MessageModel {
     return r.rows;
   }
 
-  static async getRecentConversationsForLandlord(landlordId, { archived = false } = {}) {
-    const teamRows = await pool.query(
-      `SELECT DISTINCT team_id FROM messages WHERE receiver_id = $1 AND team_id IS NOT NULL`,
-      [landlordId]
-    );
-    const teamIds = teamRows.rows.map((row) => row.team_id).filter((id) => id != null);
-
-    const coveredStudentIds = new Set();
-    const teamConvoRows = [];
-
-    for (const tid of teamIds) {
-      const members = await TeamModel.getTeamMembers(tid);
-      const mids = members.map((m) => Number(m.id));
-      if (mids.length === 0) continue;
-      mids.forEach((id) => coveredStudentIds.add(id));
-
-      const thread = await MessageModel.getLandlordTeamThread(landlordId, tid);
-      if (thread.length === 0) continue;
-
-      const last = thread[thread.length - 1];
-      const anchor = Math.min(...mids);
-      const names = members.map((m) => m.full_name).filter(Boolean).join(' & ');
-      const unreadForMe = thread.some(
-        (m) => Number(m.receiver_id) === Number(landlordId) && !m.is_read
-      );
-
-      teamConvoRows.push({
-        other_user_id: anchor,
-        other_user_name: names,
-        last_message_id: last.id,
-        last_message_content: last.content,
-        last_message_time: last.timestamp,
-        is_read: Number(last.receiver_id) === Number(landlordId) ? last.is_read : true,
-        unread_for_me: unreadForMe,
-        thread_team_id: tid,
-      });
-    }
-
-    const query = `
-      WITH ranked AS (
-        SELECT
-          CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END AS other_user_id,
-          COALESCE(listing_id, 0) AS listing_id_key,
-          listing_id,
-          id,
-          content,
-          timestamp,
-          is_read,
-          sender_id,
-          ROW_NUMBER() OVER (
-            PARTITION BY
-              CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END,
-              COALESCE(listing_id, 0)
-            ORDER BY timestamp DESC
-          ) AS rn
-        FROM messages
-        WHERE sender_id = $1 OR receiver_id = $1
-      )
-      SELECT
-        r.other_user_id,
-        u.full_name AS other_user_name,
-        r.listing_id,
-        l.title AS listing_title,
-        r.id AS last_message_id,
-        r.content AS last_message_content,
-        r.timestamp AS last_message_time,
-        r.is_read,
-        (r.sender_id <> $1 AND r.is_read = FALSE) AS unread_for_me
-      FROM ranked r
-      JOIN users u ON u.id = r.other_user_id
-      LEFT JOIN listings l ON l.id = r.listing_id
-      WHERE r.rn = 1
-      ORDER BY r.timestamp DESC
-    `;
-    const result = await pool.query(query, [landlordId]);
-
-    const directRows = result.rows
-      .filter((r) => !coveredStudentIds.has(Number(r.other_user_id)))
-      .map((r) => ({ ...r, thread_team_id: null }));
-
-    const archivedKeys = await MessageModel.getArchivedKeys(landlordId);
-    const archivedSet = new Set(archivedKeys.map((k) => `${k.other_user_id}:${k.team_id}:${k.listing_id ?? 0}`));
-
-    const combined = [...teamConvoRows, ...directRows];
-    combined.sort((a, b) => new Date(b.last_message_time) - new Date(a.last_message_time));
-
-    return combined
-      .map((c) => {
-        const teamKey = c.thread_team_id != null ? c.thread_team_id : 0;
-        const listKey = c.listing_id != null ? c.listing_id : 0;
-        const isArc = archivedSet.has(`${c.other_user_id}:${teamKey}:${listKey}`);
-        return { ...c, is_archived: isArc };
-      })
-      .filter((c) => (archived ? c.is_archived : !c.is_archived));
-  }
+  // ── Conversation list ──────────────────────────────────────────────────────
 
   static async getRecentConversations(userId, { archived = false } = {}) {
     const roleRes = await pool.query(
@@ -172,16 +59,14 @@ class MessageModel {
       return MessageModel.getRecentConversationsForLandlord(userId, { archived });
     }
 
-    const query = `
+    // Solo (team_id IS NULL) — keyed by (other_user, listing)
+    const soloResult = await pool.query(
+      `
       WITH ranked AS (
         SELECT
           CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END AS other_user_id,
           listing_id,
-          id,
-          content,
-          timestamp,
-          is_read,
-          sender_id,
+          id, content, timestamp, is_read, sender_id, receiver_id,
           ROW_NUMBER() OVER (
             PARTITION BY
               CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END,
@@ -189,13 +74,14 @@ class MessageModel {
             ORDER BY timestamp DESC
           ) AS rn
         FROM messages
-        WHERE sender_id = $1 OR receiver_id = $1
+        WHERE (sender_id = $1 OR receiver_id = $1) AND team_id IS NULL
       )
       SELECT
         r.other_user_id,
         u.full_name AS other_user_name,
         r.listing_id,
         l.title AS listing_title,
+        NULL::int AS thread_team_id,
         r.id AS last_message_id,
         r.content AS last_message_content,
         r.timestamp AS last_message_time,
@@ -205,56 +91,221 @@ class MessageModel {
       JOIN users u ON u.id = r.other_user_id
       LEFT JOIN listings l ON l.id = r.listing_id
       WHERE r.rn = 1
-      ORDER BY r.timestamp DESC
-    `;
-    const result = await pool.query(query, [userId]);
-    // Key by (other_user_id, listing_id) so each listing gets its own row
-    const byPeer = new Map(
-      result.rows.map((r) => [`${r.other_user_id}:${r.listing_id ?? 0}`, { ...r, thread_team_id: null }])
+      `,
+      [userId]
     );
 
+    const byKey = new Map();
+    for (const row of soloResult.rows) {
+      const k = `${row.other_user_id}:${row.listing_id ?? 0}:0`;
+      byKey.set(k, row);
+    }
+
+    // Team thread(s) — only if the student is currently on a team.
+    // We list every (landlord, listing) the team has corresponded with, so a
+    // teammate's outgoing message also surfaces in MY inbox.
     const teamRow = await TeamModel.getTeamForUser(userId);
-    if (teamRow && teamRow.member_count >= 2) {
-      const members = await TeamModel.getTeamMembers(teamRow.id);
-      const mids = members.map((m) => m.id);
-      const ll = await pool.query(
-        `SELECT DISTINCT receiver_id AS lid
-         FROM messages
-         WHERE team_id = $1 AND sender_id = ANY($2::int[])`,
-        [teamRow.id, mids]
+    if (teamRow) {
+      const memberRes = await pool.query(
+        `SELECT user_id FROM team_members WHERE team_id = $1`,
+        [teamRow.id]
       );
-      for (const row of ll.rows) {
-        const lid = Number(row.lid);
-        const thread = await MessageModel.getThread(userId, lid);
-        if (thread.length === 0) continue;
-        const last = thread[thread.length - 1];
-        const nameRes = await pool.query('SELECT full_name FROM users WHERE id = $1', [lid]);
-        const unreadForMe = thread.some(
-          (m) => Number(m.receiver_id) === Number(userId) && !m.is_read
+      const mids = memberRes.rows.map((r) => r.user_id);
+      if (mids.length > 0) {
+        const teamResult = await pool.query(
+          `
+          WITH ranked AS (
+            SELECT
+              CASE WHEN sender_id = ANY($2::int[]) THEN receiver_id ELSE sender_id END AS other_user_id,
+              listing_id,
+              id, content, timestamp, is_read, sender_id, receiver_id,
+              ROW_NUMBER() OVER (
+                PARTITION BY
+                  CASE WHEN sender_id = ANY($2::int[]) THEN receiver_id ELSE sender_id END,
+                  COALESCE(listing_id, 0)
+                ORDER BY timestamp DESC
+              ) AS rn
+            FROM messages
+            WHERE team_id = $1
+              AND (sender_id = ANY($2::int[]) OR receiver_id = ANY($2::int[]))
+          )
+          SELECT
+            r.other_user_id,
+            u.full_name AS other_user_name,
+            r.listing_id,
+            l.title AS listing_title,
+            $1::int AS thread_team_id,
+            r.id AS last_message_id,
+            r.content AS last_message_content,
+            r.timestamp AS last_message_time,
+            r.is_read,
+            r.sender_id,
+            r.receiver_id
+          FROM ranked r
+          JOIN users u ON u.id = r.other_user_id
+          LEFT JOIN listings l ON l.id = r.listing_id
+          WHERE r.rn = 1
+          `,
+          [teamRow.id, mids]
         );
-        const newRow = {
-          other_user_id: lid,
-          other_user_name: nameRes.rows[0]?.full_name || 'Member',
-          last_message_id: last.id,
-          last_message_content: last.content,
-          last_message_time: last.timestamp,
-          is_read: Number(last.receiver_id) === Number(userId) ? last.is_read : true,
-          unread_for_me: unreadForMe,
-          thread_team_id: null,
-        };
-        const listingKey = last.listing_id ?? 0;
-        const mapKey = `${lid}:${listingKey}`;
-        const prev = byPeer.get(mapKey);
-        if (!prev || new Date(last.timestamp) > new Date(prev.last_message_time)) {
-          byPeer.set(mapKey, { ...newRow, listing_id: last.listing_id ?? null });
+
+        for (const row of teamResult.rows) {
+          // Aggregate unread across the whole team thread (not just the last
+          // message) so a teammate-received reply still flags my inbox.
+          const unreadRes = await pool.query(
+            `SELECT 1 FROM messages
+             WHERE team_id = $1
+               AND receiver_id = $2
+               AND is_read = FALSE
+               AND COALESCE(listing_id, 0) = $3
+             LIMIT 1`,
+            [teamRow.id, userId, row.listing_id ?? 0]
+          );
+          const k = `${row.other_user_id}:${row.listing_id ?? 0}:${row.thread_team_id}`;
+          byKey.set(k, {
+            other_user_id: row.other_user_id,
+            other_user_name: row.other_user_name,
+            listing_id: row.listing_id,
+            listing_title: row.listing_title,
+            thread_team_id: row.thread_team_id,
+            last_message_id: row.last_message_id,
+            last_message_content: row.last_message_content,
+            last_message_time: row.last_message_time,
+            is_read: Number(row.receiver_id) === Number(userId) ? row.is_read : true,
+            unread_for_me: unreadRes.rowCount > 0,
+          });
         }
       }
     }
 
-    const archivedKeys = await MessageModel.getArchivedKeys(userId);
-    const archivedSet = new Set(archivedKeys.map((k) => `${k.other_user_id}:${k.team_id}:${k.listing_id ?? 0}`));
+    return MessageModel._applyArchiveFilter([...byKey.values()], userId, archived);
+  }
 
-    return [...byPeer.values()]
+  static async getRecentConversationsForLandlord(landlordId, { archived = false } = {}) {
+    // Solo (team_id IS NULL) — keyed by (other_user, listing)
+    const soloResult = await pool.query(
+      `
+      WITH ranked AS (
+        SELECT
+          CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END AS other_user_id,
+          listing_id,
+          id, content, timestamp, is_read, sender_id, receiver_id,
+          ROW_NUMBER() OVER (
+            PARTITION BY
+              CASE WHEN sender_id = $1 THEN receiver_id ELSE sender_id END,
+              COALESCE(listing_id, 0)
+            ORDER BY timestamp DESC
+          ) AS rn
+        FROM messages
+        WHERE (sender_id = $1 OR receiver_id = $1) AND team_id IS NULL
+      )
+      SELECT
+        r.other_user_id,
+        u.full_name AS other_user_name,
+        r.listing_id,
+        l.title AS listing_title,
+        NULL::int AS thread_team_id,
+        r.id AS last_message_id,
+        r.content AS last_message_content,
+        r.timestamp AS last_message_time,
+        r.is_read,
+        r.sender_id,
+        r.receiver_id,
+        (r.sender_id <> $1 AND r.is_read = FALSE) AS unread_for_me
+      FROM ranked r
+      JOIN users u ON u.id = r.other_user_id
+      LEFT JOIN listings l ON l.id = r.listing_id
+      WHERE r.rn = 1
+      `,
+      [landlordId]
+    );
+
+    // Team threads — keyed by (team_id, listing). counterparty in the row is
+    // whichever team member happens to be on the latest message; we replace it
+    // with a stable anchor + concatenated team names below.
+    const teamResult = await pool.query(
+      `
+      WITH ranked AS (
+        SELECT
+          team_id,
+          listing_id,
+          id, content, timestamp, is_read, sender_id, receiver_id,
+          ROW_NUMBER() OVER (
+            PARTITION BY team_id, COALESCE(listing_id, 0)
+            ORDER BY timestamp DESC
+          ) AS rn
+        FROM messages
+        WHERE (sender_id = $1 OR receiver_id = $1) AND team_id IS NOT NULL
+      )
+      SELECT
+        r.team_id,
+        r.listing_id,
+        l.title AS listing_title,
+        r.id AS last_message_id,
+        r.content AS last_message_content,
+        r.timestamp AS last_message_time,
+        r.is_read,
+        r.sender_id,
+        r.receiver_id
+      FROM ranked r
+      LEFT JOIN listings l ON l.id = r.listing_id
+      WHERE r.rn = 1
+      `,
+      [landlordId]
+    );
+
+    const combined = soloResult.rows.map((r) => ({
+      other_user_id: r.other_user_id,
+      other_user_name: r.other_user_name,
+      listing_id: r.listing_id,
+      listing_title: r.listing_title,
+      thread_team_id: null,
+      last_message_id: r.last_message_id,
+      last_message_content: r.last_message_content,
+      last_message_time: r.last_message_time,
+      is_read: Number(r.receiver_id) === Number(landlordId) ? r.is_read : true,
+      unread_for_me: Number(r.receiver_id) === Number(landlordId) && !r.is_read,
+    }));
+
+    for (const r of teamResult.rows) {
+      const members = await TeamModel.getTeamMembers(r.team_id);
+      if (members.length === 0) continue; // team was deleted — its messages have team_id NULLed by FK
+      const mids = members.map((m) => Number(m.id));
+      const anchor = Math.min(...mids);
+      const names = members.map((m) => m.full_name).filter(Boolean).join(' & ');
+
+      const unreadRes = await pool.query(
+        `SELECT 1 FROM messages
+         WHERE team_id = $1 AND receiver_id = $2 AND is_read = FALSE
+           AND COALESCE(listing_id, 0) = $3
+         LIMIT 1`,
+        [r.team_id, landlordId, r.listing_id ?? 0]
+      );
+
+      combined.push({
+        other_user_id: anchor,
+        other_user_name: names,
+        listing_id: r.listing_id,
+        listing_title: r.listing_title,
+        thread_team_id: r.team_id,
+        last_message_id: r.last_message_id,
+        last_message_content: r.last_message_content,
+        last_message_time: r.last_message_time,
+        is_read: Number(r.receiver_id) === Number(landlordId) ? r.is_read : true,
+        unread_for_me: unreadRes.rowCount > 0,
+      });
+    }
+
+    combined.sort((a, b) => new Date(b.last_message_time) - new Date(a.last_message_time));
+    return MessageModel._applyArchiveFilter(combined, landlordId, archived);
+  }
+
+  static async _applyArchiveFilter(rows, userId, archived) {
+    const archivedKeys = await MessageModel.getArchivedKeys(userId);
+    const archivedSet = new Set(
+      archivedKeys.map((k) => `${k.other_user_id}:${k.team_id}:${k.listing_id ?? 0}`)
+    );
+    return rows
       .sort((a, b) => new Date(b.last_message_time) - new Date(a.last_message_time))
       .map((c) => {
         const teamKey = c.thread_team_id != null ? c.thread_team_id : 0;
@@ -265,6 +316,21 @@ class MessageModel {
       .filter((c) => (archived ? c.is_archived : !c.is_archived));
   }
 
+  // ── Thread fetch ───────────────────────────────────────────────────────────
+
+  /**
+   * Returns the messages for a single conversation thread.
+   *
+   * Behaviour:
+   *   - If `opts.teamId` is supplied AND the relevant student is a member of
+   *     that team, return the *team* thread (all messages with that team_id
+   *     between the team's members and the other party).
+   *   - Otherwise return the *solo* thread (only messages where team_id IS NULL
+   *     directly between the two users).
+   *
+   * This is intentionally strict: solo and team conversations are independent
+   * threads and never bleed into each other.
+   */
   static async getThread(userId, chatUserId, opts = {}) {
     const viewerRes = await pool.query(
       `SELECT LOWER(TRIM(role)) AS role FROM users WHERE id = $1`,
@@ -283,105 +349,75 @@ class MessageModel {
         ? parseInt(opts.listingId, 10)
         : null;
 
-    const simpleThread = async () => {
-      const params = [userId, chatUserId];
-      let listingFilter = '';
-      if (Number.isFinite(listingId)) {
-        params.push(listingId);
-        listingFilter = ` AND m.listing_id = $${params.length}`;
-      }
-      const q = `
-        SELECT m.*, u.full_name as sender_name
-        FROM messages m
-        JOIN users u ON u.id = m.sender_id
-        WHERE ((m.sender_id = $1 AND m.receiver_id = $2)
-           OR  (m.sender_id = $2 AND m.receiver_id = $1))
-        ${listingFilter}
-        ORDER BY m.timestamp ASC
-      `;
-      const result = await pool.query(q, params);
-      return result.rows;
-    };
+    let teamId =
+      opts.teamId != null && opts.teamId !== ''
+        ? parseInt(opts.teamId, 10)
+        : null;
+    if (!Number.isFinite(teamId)) teamId = null;
 
-    if (viewerRole === 'landlord' && peerRole === 'student') {
-      let teamId =
-        opts.teamId != null && opts.teamId !== ''
-          ? parseInt(opts.teamId, 10)
-          : null;
-      if (!Number.isFinite(teamId)) teamId = null;
+    if (teamId != null) {
+      // The "student side" of the conversation must actually be on this team.
+      const studentForTeam = viewerRole === 'student' ? userId : chatUserId;
+      const mem = await pool.query(
+        `SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2`,
+        [teamId, studentForTeam]
+      );
+      if (mem.rowCount === 0) teamId = null;
+    }
 
-      if (teamId != null) {
-        const mem = await pool.query(
-          `SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2`,
-          [teamId, chatUserId]
-        );
-        if (mem.rowCount === 0) {
-          teamId = null;
+    if (teamId != null) {
+      const otherParty = viewerRole === 'student' ? chatUserId : userId;
+      const membersRes = await pool.query(
+        `SELECT user_id FROM team_members WHERE team_id = $1`,
+        [teamId]
+      );
+      const mids = membersRes.rows.map((r) => Number(r.user_id));
+      if (mids.length > 0) {
+        const params = [teamId, mids, otherParty];
+        let listingClause = '';
+        if (Number.isFinite(listingId)) {
+          params.push(listingId);
+          listingClause = ` AND m.listing_id = $${params.length}`;
         }
+        const result = await pool.query(
+          `SELECT m.*, u.full_name AS sender_name
+           FROM messages m
+           JOIN users u ON u.id = m.sender_id
+           WHERE m.team_id = $1
+             AND (
+               (m.sender_id = ANY($2::int[]) AND m.receiver_id = $3)
+               OR (m.sender_id = $3 AND m.receiver_id = ANY($2::int[]))
+             )
+             ${listingClause}
+           ORDER BY m.timestamp ASC`,
+          params
+        );
+        return result.rows;
       }
-
-      if (teamId == null) {
-        teamId = await MessageModel.resolveLandlordTeamForStudent(userId, chatUserId);
-      }
-
-      if (teamId != null) {
-        return MessageModel.getLandlordTeamThread(userId, teamId);
-      }
-      return simpleThread();
     }
 
-    if (peerRole !== 'landlord') {
-      return simpleThread();
-    }
-
-    const teamRow = await TeamModel.getTeamForUser(userId);
-    if (!teamRow || teamRow.member_count < 2) {
-      return simpleThread();
-    }
-
-    const members = await TeamModel.getTeamMembers(teamRow.id);
-    const mids = members.map((m) => m.id);
-    const teamId = teamRow.id;
-
-    const expandedParams = [userId, chatUserId, teamId, mids];
-    let listingClause = '';
+    // Solo thread
+    const params = [userId, chatUserId];
+    let listingFilter = '';
     if (Number.isFinite(listingId)) {
-      expandedParams.push(listingId);
-      listingClause = ` AND m.listing_id = $${expandedParams.length}`;
+      params.push(listingId);
+      listingFilter = ` AND m.listing_id = $${params.length}`;
     }
-
-    const expanded = await pool.query(
-      `SELECT m.*, u.full_name AS sender_name
+    // Silence the unused warning — peerRole isn't needed in the solo branch
+    // but is computed for symmetry with the team branch above.
+    void peerRole;
+    const result = await pool.query(
+      `SELECT m.*, u.full_name as sender_name
        FROM messages m
        JOIN users u ON u.id = m.sender_id
-       WHERE (
-         (m.sender_id = $1 AND m.receiver_id = $2)
-         OR (m.sender_id = $2 AND m.receiver_id = $1)
-         OR (
-           m.team_id = $3
-           AND m.receiver_id = $2
-           AND m.sender_id = ANY($4::int[])
-         )
-         OR (
-           m.sender_id = $2
-           AND m.receiver_id = ANY($4::int[])
-           AND (
-             SELECT p.team_id
-             FROM messages p
-             WHERE p.sender_id = ANY($4::int[])
-               AND p.receiver_id = $2
-               AND p.timestamp < m.timestamp
-             ORDER BY p.timestamp DESC
-             LIMIT 1
-           ) = $3
-         )
-       )
-       ${listingClause}
+       WHERE m.team_id IS NULL
+         AND ((m.sender_id = $1 AND m.receiver_id = $2)
+          OR  (m.sender_id = $2 AND m.receiver_id = $1))
+       ${listingFilter}
        ORDER BY m.timestamp ASC`,
-      expandedParams
+      params
     );
-
-    return expanded.rows;
+    return result.rows;
   }
 
   static async markAsRead(unreadIds) {
@@ -391,7 +427,15 @@ class MessageModel {
     );
   }
 
-  static async createMessage(sender_id, receiver_id, listing_id, content, message_type = 'text', metadata = null, team_id = null) {
+  static async createMessage(
+    sender_id,
+    receiver_id,
+    listing_id,
+    content,
+    message_type = 'text',
+    metadata = null,
+    team_id = null
+  ) {
     const metaJson = metadata == null ? null : JSON.stringify(metadata);
     const result = await pool.query(
       `INSERT INTO messages (sender_id, receiver_id, listing_id, content, message_type, metadata, team_id)

@@ -278,11 +278,28 @@ class TeamModel {
     return { ...row, sender_name: userRes.rows[0]?.full_name || '' };
   }
 
-  /** Remove a member from a team (called by another member or the user themselves). */
+  /**
+   * Remove a member from a team (called by another member or the user themselves).
+   * A team is automatically dissolved when fewer than 2 members would remain — a
+   * 1-person team is not meaningful and shouldn't keep its team-scoped state.
+   * Returns `remaining_member_ids` (excluding the removed user) so callers can
+   * notify them in real time.
+   */
   static async removeTeamMember(teamId, targetUserId) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+
+      // Snapshot members other than the target so we can notify them and decide
+      // whether the team should be dissolved after the removal.
+      const beforeRes = await client.query(
+        `SELECT user_id FROM team_members
+         WHERE team_id = $1 AND user_id <> $2
+         ORDER BY joined_at ASC`,
+        [teamId, targetUserId]
+      );
+      const remainingMemberIds = beforeRes.rows.map((r) => r.user_id);
+
       await client.query(
         `UPDATE team_invitations SET status = 'cancelled'
          WHERE team_id = $1 AND status = 'pending'
@@ -290,15 +307,18 @@ class TeamModel {
         [teamId, targetUserId]
       );
       await client.query('DELETE FROM team_members WHERE team_id = $1 AND user_id = $2', [teamId, targetUserId]);
-      const remaining = await client.query(
-        'SELECT COUNT(*)::int AS c FROM team_members WHERE team_id = $1',
-        [teamId]
-      );
-      if (remaining.rows[0].c === 0) {
+
+      // A team needs at least 2 members to keep its "team" identity. If removing
+      // the target leaves 0 or 1 members, dissolve the team (ON DELETE CASCADE
+      // cleans up any straggling team_members rows).
+      let dissolved = false;
+      if (remainingMemberIds.length <= 1) {
         await client.query('DELETE FROM teams WHERE id = $1', [teamId]);
+        dissolved = true;
       }
+
       await client.query('COMMIT');
-      return { ok: true, teamId };
+      return { ok: true, teamId, remaining_member_ids: remainingMemberIds, dissolved };
     } catch (e) {
       await client.query('ROLLBACK');
       throw e;
@@ -362,9 +382,12 @@ class TeamModel {
 
   /**
    * Remove a user from their team.
-   * - Cancels any pending invitation they are part of.
-   * - Deletes the team entirely if it becomes empty after removal.
-   * Returns { ok: true, team_id, partner_id | null }.
+   * - Cancels any pending invitations for the team.
+   * - Auto-dissolves the team when fewer than 2 members would remain. A team
+   *   reduced to a single member is not meaningful, so that user is freed up to
+   *   create or join a new team from scratch.
+   * Returns { ok, team_id, remaining_member_ids, dissolved, partner_id }.
+   * `partner_id` is kept for back-compat (first remaining member, or null).
    */
   static async leaveTeam(userId) {
     const teamRow = await this.getTeamForUser(userId);
@@ -374,34 +397,41 @@ class TeamModel {
     try {
       await client.query('BEGIN');
 
-      // Find partner (the other member) before we remove ourselves
       const membersRes = await client.query(
-        `SELECT user_id FROM team_members WHERE team_id = $1 AND user_id <> $2`,
+        `SELECT user_id FROM team_members
+         WHERE team_id = $1 AND user_id <> $2
+         ORDER BY joined_at ASC`,
         [teamRow.id, userId]
       );
-      const partnerId = membersRes.rows[0]?.user_id ?? null;
+      const remainingMemberIds = membersRes.rows.map((r) => r.user_id);
 
-      // Cancel any pending invitations for this team
       await client.query(
         `UPDATE team_invitations SET status = 'cancelled'
          WHERE team_id = $1 AND status = 'pending'`,
         [teamRow.id]
       );
 
-      // Remove the user from the team
-      await client.query(`DELETE FROM team_members WHERE team_id = $1 AND user_id = $2`, [teamRow.id, userId]);
-
-      // If team is now empty, delete it entirely (cascades to team_members + invitations)
-      const remaining = await client.query(
-        `SELECT COUNT(*)::int AS c FROM team_members WHERE team_id = $1`,
-        [teamRow.id]
+      await client.query(
+        `DELETE FROM team_members WHERE team_id = $1 AND user_id = $2`,
+        [teamRow.id, userId]
       );
-      if (remaining.rows[0].c === 0) {
+
+      let dissolved = false;
+      if (remainingMemberIds.length <= 1) {
+        // CASCADE on team_members removes the lone leftover member's row, so the
+        // remaining student is treated as if they were never on a team.
         await client.query(`DELETE FROM teams WHERE id = $1`, [teamRow.id]);
+        dissolved = true;
       }
 
       await client.query('COMMIT');
-      return { ok: true, team_id: teamRow.id, partner_id: partnerId };
+      return {
+        ok: true,
+        team_id: teamRow.id,
+        partner_id: remainingMemberIds[0] ?? null,
+        remaining_member_ids: remainingMemberIds,
+        dissolved,
+      };
     } catch (e) {
       await client.query('ROLLBACK');
       throw e;

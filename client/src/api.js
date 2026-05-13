@@ -101,7 +101,7 @@ export async function fetchMessageThread(chatUserId, { teamId, listingId } = {})
   return parseJsonResponse(res);
 }
 
-export async function sendChatMessage({ receiver_id, listing_id, content, as_team }) {
+export async function sendChatMessage({ receiver_id, listing_id, content, as_team, team_id }) {
   const res = await fetch(`${API_BASE}/api/messages`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -110,6 +110,7 @@ export async function sendChatMessage({ receiver_id, listing_id, content, as_tea
       listing_id: listing_id != null && listing_id !== '' ? listing_id : undefined,
       content,
       ...(as_team ? { as_team: true } : {}),
+      ...(team_id != null && team_id !== '' ? { team_id } : {}),
     }),
   });
   return parseJsonResponse(res);
