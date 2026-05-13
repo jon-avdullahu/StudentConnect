@@ -3,17 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { fetchMyProfile, patchMyProfile, mergeStoredUser } from '../api';
 import { useLocale } from '../context/LocaleContext';
 
-function readStoredUser() {
-  try {
-    const raw = localStorage.getItem('user');
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
 
-function isStudent(u) {
-  return u && String(u.role || '').toLowerCase().trim() === 'student';
+function roleOf(u) {
+  return String(u?.role || '').toLowerCase().trim();
 }
 
 export default function ProfileSettings() {
@@ -23,7 +15,9 @@ export default function ProfileSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [role, setRole] = useState('student');
   const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
   const [university, setUniversity] = useState('');
   const [bio, setBio] = useState('');
   const [interests, setInterests] = useState('');
@@ -35,10 +29,6 @@ export default function ProfileSettings() {
       navigate('/login', { replace: true, state: { from: '/settings' } });
       return;
     }
-    if (!isStudent(readStoredUser())) {
-      navigate('/', { replace: true });
-      return;
-    }
     let cancelled = false;
     (async () => {
       setLoading(true);
@@ -46,27 +36,26 @@ export default function ProfileSettings() {
       try {
         const p = await fetchMyProfile();
         if (cancelled) return;
-        if (String(p.role || '').toLowerCase().trim() !== 'student') {
-          navigate('/', { replace: true });
-          return;
-        }
+        const r = roleOf(p);
+        setRole(r);
         setFullName(p.full_name || '');
-        setUniversity(p.university || '');
-        setBio(p.bio || '');
-        const prefs = p.preferences && typeof p.preferences === 'object' ? p.preferences : {};
-        setInterests(prefs.interests || '');
-        setRoommateNote(prefs.roommate_note || '');
-        const h = Array.isArray(prefs.hobbies) ? prefs.hobbies : [];
-        setHobbiesLine(h.join(', '));
+        setPhone(p.phone || '');
+        if (r === 'student') {
+          setUniversity(p.university || '');
+          setBio(p.bio || '');
+          const prefs = p.preferences && typeof p.preferences === 'object' ? p.preferences : {};
+          setInterests(prefs.interests || '');
+          setRoommateNote(prefs.roommate_note || '');
+          const h = Array.isArray(prefs.hobbies) ? prefs.hobbies : [];
+          setHobbiesLine(h.join(', '));
+        }
       } catch (e) {
         if (!cancelled) setError(e.message);
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [navigate]);
 
   const handleSubmit = async (e) => {
@@ -75,20 +64,21 @@ export default function ProfileSettings() {
     setError('');
     setSaved(false);
     try {
-      const data = await patchMyProfile({
+      const payload = {
         full_name: fullName.trim(),
-        university: university.trim() || null,
-        bio: bio.trim() || null,
-        preferences: {
+        phone: phone.trim() || null,
+      };
+      if (role === 'student') {
+        payload.university = university.trim() || null;
+        payload.bio = bio.trim() || null;
+        payload.preferences = {
           interests: interests.trim(),
           roommate_note: roommateNote.trim(),
           hobbies: hobbiesLine,
-        },
-      });
-      mergeStoredUser({
-        full_name: data.full_name,
-        university: data.university,
-      });
+        };
+      }
+      const data = await patchMyProfile(payload);
+      mergeStoredUser({ full_name: data.full_name, university: data.university });
       setSaved(true);
     } catch (err) {
       setError(err.message);
@@ -135,60 +125,89 @@ export default function ProfileSettings() {
             className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500"
           />
         </div>
+
         <div>
-          <label htmlFor="settings-university" className="text-sm font-bold text-slate-700 block mb-2">{t('settings.university')}</label>
+          <label htmlFor="settings-phone" className="text-sm font-bold text-slate-700 block mb-2">
+            Phone Number
+            {role === 'landlord' && (
+              <span className="ml-2 text-xs font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
+                Students can request this via quick reply
+              </span>
+            )}
+          </label>
           <input
-            id="settings-university"
-            value={university}
-            onChange={(e) => setUniversity(e.target.value)}
-            placeholder={t('settings.universityPh')}
+            id="settings-phone"
+            type="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="+1 555 000 0000"
             className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500"
           />
+          <p className="text-xs text-slate-400 font-medium mt-2 px-1">
+            {role === 'landlord'
+              ? 'Your number will only be shared when you choose to send it in a conversation.'
+              : 'Optional. Only visible to you.'}
+          </p>
         </div>
-        <div>
-          <label htmlFor="settings-bio" className="text-sm font-bold text-slate-700 block mb-2">{t('settings.bio')}</label>
-          <textarea
-            id="settings-bio"
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-            rows={4}
-            placeholder={t('settings.bioPh')}
-            className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 resize-none leading-relaxed"
-          />
-        </div>
-        <div>
-          <label htmlFor="settings-interests" className="text-sm font-bold text-slate-700 block mb-2">{t('settings.interests')}</label>
-          <textarea
-            id="settings-interests"
-            value={interests}
-            onChange={(e) => setInterests(e.target.value)}
-            rows={3}
-            placeholder={t('settings.interestsPh')}
-            className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 resize-none leading-relaxed"
-          />
-        </div>
-        <div>
-          <label htmlFor="settings-hobbies" className="text-sm font-bold text-slate-700 block mb-2">{t('settings.hobbies')}</label>
-          <input
-            id="settings-hobbies"
-            value={hobbiesLine}
-            onChange={(e) => setHobbiesLine(e.target.value)}
-            placeholder={t('settings.hobbiesPh')}
-            className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500"
-          />
-          <p className="text-xs text-slate-400 font-medium mt-2 px-1">{t('settings.hobbiesHint')}</p>
-        </div>
-        <div>
-          <label htmlFor="settings-roommate" className="text-sm font-bold text-slate-700 block mb-2">{t('settings.roommateNote')}</label>
-          <textarea
-            id="settings-roommate"
-            value={roommateNote}
-            onChange={(e) => setRoommateNote(e.target.value)}
-            rows={3}
-            placeholder={t('settings.roommateNotePh')}
-            className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 resize-none leading-relaxed"
-          />
-        </div>
+
+        {role === 'student' && (
+          <>
+            <div>
+              <label htmlFor="settings-university" className="text-sm font-bold text-slate-700 block mb-2">{t('settings.university')}</label>
+              <input
+                id="settings-university"
+                value={university}
+                onChange={(e) => setUniversity(e.target.value)}
+                placeholder={t('settings.universityPh')}
+                className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500"
+              />
+            </div>
+            <div>
+              <label htmlFor="settings-bio" className="text-sm font-bold text-slate-700 block mb-2">{t('settings.bio')}</label>
+              <textarea
+                id="settings-bio"
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                rows={4}
+                placeholder={t('settings.bioPh')}
+                className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 resize-none leading-relaxed"
+              />
+            </div>
+            <div>
+              <label htmlFor="settings-interests" className="text-sm font-bold text-slate-700 block mb-2">{t('settings.interests')}</label>
+              <textarea
+                id="settings-interests"
+                value={interests}
+                onChange={(e) => setInterests(e.target.value)}
+                rows={3}
+                placeholder={t('settings.interestsPh')}
+                className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 resize-none leading-relaxed"
+              />
+            </div>
+            <div>
+              <label htmlFor="settings-hobbies" className="text-sm font-bold text-slate-700 block mb-2">{t('settings.hobbies')}</label>
+              <input
+                id="settings-hobbies"
+                value={hobbiesLine}
+                onChange={(e) => setHobbiesLine(e.target.value)}
+                placeholder={t('settings.hobbiesPh')}
+                className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500"
+              />
+              <p className="text-xs text-slate-400 font-medium mt-2 px-1">{t('settings.hobbiesHint')}</p>
+            </div>
+            <div>
+              <label htmlFor="settings-roommate" className="text-sm font-bold text-slate-700 block mb-2">{t('settings.roommateNote')}</label>
+              <textarea
+                id="settings-roommate"
+                value={roommateNote}
+                onChange={(e) => setRoommateNote(e.target.value)}
+                rows={3}
+                placeholder={t('settings.roommateNotePh')}
+                className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 resize-none leading-relaxed"
+              />
+            </div>
+          </>
+        )}
 
         <button
           type="submit"

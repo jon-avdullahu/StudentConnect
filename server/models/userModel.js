@@ -35,7 +35,7 @@ class UserModel {
 
   static async findProfileById(id) {
     const result = await pool.query(
-      `SELECT id, email, full_name, university, role, bio, preferences, created_at, email_verified
+      `SELECT id, email, full_name, university, role, bio, preferences, phone, created_at, email_verified
        FROM users WHERE id = $1`,
       [id]
     );
@@ -112,9 +112,13 @@ class UserModel {
       parts.push(`preferences = $${i++}::jsonb`);
       values.push(JSON.stringify(updates.preferences));
     }
+    if (updates.phone !== undefined) {
+      parts.push(`phone = $${i++}`);
+      values.push(updates.phone);
+    }
     if (parts.length === 0) return null;
     values.push(id);
-    const q = `UPDATE users SET ${parts.join(', ')} WHERE id = $${i} RETURNING id, email, full_name, university, role, bio, preferences, created_at`;
+    const q = `UPDATE users SET ${parts.join(', ')} WHERE id = $${i} RETURNING id, email, full_name, university, role, bio, preferences, phone, created_at`;
     const result = await pool.query(q, values);
     return result.rows[0];
   }
