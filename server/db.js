@@ -125,6 +125,31 @@ const initDb = async () => {
         END;
       END $$;
 
+      DO $$
+      BEGIN
+        BEGIN
+          ALTER TABLE listings ADD COLUMN property_type VARCHAR(32) DEFAULT 'apartment';
+        EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN
+          ALTER TABLE listings ADD COLUMN bedrooms SMALLINT DEFAULT 1;
+        EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN
+          ALTER TABLE listings ADD COLUMN bathrooms SMALLINT DEFAULT 1;
+        EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN
+          ALTER TABLE listings ADD COLUMN max_occupants SMALLINT DEFAULT NULL;
+        EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN
+          ALTER TABLE listings ADD COLUMN furnished BOOLEAN DEFAULT FALSE;
+        EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN
+          ALTER TABLE listings ADD COLUMN utilities_included BOOLEAN DEFAULT FALSE;
+        EXCEPTION WHEN duplicate_column THEN NULL; END;
+        BEGIN
+          ALTER TABLE listings ADD COLUMN available_from DATE DEFAULT NULL;
+        EXCEPTION WHEN duplicate_column THEN NULL; END;
+      END $$;
+
       CREATE TABLE IF NOT EXISTS listings (
         id SERIAL PRIMARY KEY,
         owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,

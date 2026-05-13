@@ -25,7 +25,11 @@ export default function CreateListing() {
   const { t } = useLocale();
   const [isAuthed, setIsAuthed] = useState(readAuthed);
   const [storedUser, setStoredUser] = useState(readStoredUser);
-  const [formData, setFormData] = useState({ title: '', description: '', price: '' });
+  const [formData, setFormData] = useState({
+    title: '', description: '', price: '',
+    property_type: 'apartment', bedrooms: '1', bathrooms: '1',
+    max_occupants: '', furnished: false, utilities_included: false, available_from: '',
+  });
   const [files, setFiles] = useState([]);
   const [previews, setPreviews] = useState([]);
   const [error, setError] = useState('');
@@ -87,10 +91,14 @@ export default function CreateListing() {
       payload.append('title', formData.title);
       payload.append('description', formData.description);
       payload.append('price', formData.price);
-      
-      files.forEach(file => {
-        payload.append('photos', file);
-      });
+      payload.append('property_type', formData.property_type);
+      payload.append('bedrooms', formData.bedrooms);
+      payload.append('bathrooms', formData.bathrooms);
+      if (formData.max_occupants) payload.append('max_occupants', formData.max_occupants);
+      payload.append('furnished', String(formData.furnished));
+      payload.append('utilities_included', String(formData.utilities_included));
+      if (formData.available_from) payload.append('available_from', formData.available_from);
+      files.forEach(file => payload.append('photos', file));
 
       const res = await fetch(apiUrl('/api/listings'), {
         method: 'POST',
@@ -238,6 +246,97 @@ export default function CreateListing() {
         </div>
         
         {/* Facebook Style Photo Uploader */}
+        {/* ── Property details ─────────────────────────────────────────── */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div>
+            <label htmlFor="create-type" className="text-sm font-bold text-slate-700 block mb-2 px-1">Property Type</label>
+            <select
+              id="create-type"
+              value={formData.property_type}
+              onChange={(e) => setFormData({ ...formData, property_type: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+            >
+              <option value="apartment">Apartment</option>
+              <option value="house">House</option>
+              <option value="studio">Studio</option>
+              <option value="shared_room">Shared Room</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="create-avail" className="text-sm font-bold text-slate-700 block mb-2 px-1">Available From</label>
+            <input
+              id="create-avail"
+              type="date"
+              value={formData.available_from}
+              onChange={(e) => setFormData({ ...formData, available_from: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+            />
+          </div>
+          <div>
+            <label htmlFor="create-beds" className="text-sm font-bold text-slate-700 block mb-2 px-1">Bedrooms</label>
+            <input
+              id="create-beds"
+              type="number" min="1" max="20"
+              value={formData.bedrooms}
+              onChange={(e) => setFormData({ ...formData, bedrooms: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+            />
+          </div>
+          <div>
+            <label htmlFor="create-baths" className="text-sm font-bold text-slate-700 block mb-2 px-1">Bathrooms</label>
+            <input
+              id="create-baths"
+              type="number" min="1" max="10"
+              value={formData.bathrooms}
+              onChange={(e) => setFormData({ ...formData, bathrooms: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+            />
+          </div>
+          <div>
+            <label htmlFor="create-maxocc" className="text-sm font-bold text-slate-700 block mb-2 px-1">
+              Max Occupants
+              <span className="ml-2 text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">Limits team size</span>
+            </label>
+            <input
+              id="create-maxocc"
+              type="number" min="1" max="20"
+              placeholder="No limit"
+              value={formData.max_occupants}
+              onChange={(e) => setFormData({ ...formData, max_occupants: e.target.value })}
+              className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-5 py-4 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+            />
+            <p className="text-xs text-slate-400 font-medium mt-2 px-1">Teams larger than this cannot contact you about this property.</p>
+          </div>
+          <div className="flex flex-col gap-4 justify-center">
+            <label className="flex items-center gap-3 cursor-pointer group">
+              <div className="relative">
+                <input
+                  type="checkbox"
+                  checked={formData.furnished}
+                  onChange={(e) => setFormData({ ...formData, furnished: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-200 rounded-full peer-checked:bg-blue-600 transition-colors" />
+                <div className="absolute left-0.5 top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform peer-checked:translate-x-5" />
+              </div>
+              <span className="text-sm font-bold text-slate-700">Furnished</span>
+            </label>
+            <label className="flex items-center gap-3 cursor-pointer group">
+              <div className="relative">
+                <input
+                  type="checkbox"
+                  checked={formData.utilities_included}
+                  onChange={(e) => setFormData({ ...formData, utilities_included: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-200 rounded-full peer-checked:bg-blue-600 transition-colors" />
+                <div className="absolute left-0.5 top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform peer-checked:translate-x-5" />
+              </div>
+              <span className="text-sm font-bold text-slate-700">Utilities Included</span>
+            </label>
+          </div>
+        </div>
+
         <div className="bg-slate-50 rounded-3xl border border-slate-200 p-6 shadow-inner">
           <label className="text-lg font-black text-slate-900 block mb-4">{t('createListing.photos')}</label>
           

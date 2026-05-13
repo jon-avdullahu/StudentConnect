@@ -102,6 +102,14 @@ export default function ListingDetail() {
   const isOwner = me && ownerId != null && Number(me.id) === Number(ownerId);
   const isStudent = me?.role === 'student';
   const canMessage = Boolean(me && isStudent && !isOwner && ownerId != null);
+
+  // Occupancy check
+  const teamSize = team ? (team.members?.length ?? (team.full ? 2 : 1)) : 1;
+  const maxOcc = listing.max_occupants;
+  const occupancyBlocked = isStudent && maxOcc != null && teamSize > maxOcc;
+
+  // Property type label
+  const PROP_TYPE_LABELS = { apartment: 'Apartment', house: 'House', studio: 'Studio', shared_room: 'Shared Room' };
   const posted =
     listing.created_at &&
     new Date(listing.created_at).toLocaleDateString(undefined, {
@@ -167,12 +175,63 @@ export default function ListingDetail() {
             )}
           </div>
 
-          <div>
+          {/* ── Property detail chips ──────────────────────────────────── */}
+          <div className="flex flex-wrap gap-2 mb-8">
+            {listing.property_type && (
+              <span className="px-3 py-1.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-100">
+                {PROP_TYPE_LABELS[listing.property_type] || listing.property_type}
+              </span>
+            )}
+            {listing.bedrooms != null && (
+              <span className="px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-bold">
+                🛏 {listing.bedrooms} bed{listing.bedrooms !== 1 ? 's' : ''}
+              </span>
+            )}
+            {listing.bathrooms != null && (
+              <span className="px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-bold">
+                🚿 {listing.bathrooms} bath{listing.bathrooms !== 1 ? 's' : ''}
+              </span>
+            )}
+            {maxOcc != null && (
+              <span className="px-3 py-1.5 rounded-full bg-violet-50 text-violet-700 text-xs font-bold border border-violet-100">
+                👥 Max {maxOcc} person{maxOcc !== 1 ? 's' : ''}
+              </span>
+            )}
+            {listing.furnished && (
+              <span className="px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-100">
+                ✓ Furnished
+              </span>
+            )}
+            {listing.utilities_included && (
+              <span className="px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-100">
+                ✓ Utilities included
+              </span>
+            )}
+            {listing.available_from && (
+              <span className="px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 text-xs font-bold border border-amber-100">
+                📅 Available {new Date(listing.available_from).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+              </span>
+            )}
+          </div>
+
+          <div className="mb-8">
             <h2 className="text-lg font-bold text-slate-900 mb-3">{t('listingDetail.about')}</h2>
             <p className="text-slate-600 leading-relaxed whitespace-pre-wrap font-medium">{listing.description}</p>
           </div>
 
-          {canMessage && (
+          {/* Occupancy warning */}
+          {isStudent && !isOwner && occupancyBlocked && (
+            <div className="mb-6 flex items-start gap-3 bg-red-50 border border-red-200 rounded-2xl px-5 py-4">
+              <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <p className="text-sm font-semibold text-red-700">
+                This property fits up to <strong>{maxOcc}</strong> person{maxOcc !== 1 ? 's' : ''}. Your team has <strong>{teamSize}</strong> members and cannot apply.
+              </p>
+            </div>
+          )}
+
+          {canMessage && !occupancyBlocked && (
             <div className="mt-10 pt-8 border-t border-slate-100">
               {team?.full ? (
                 <div className="flex flex-col sm:flex-row gap-3 sm:items-stretch">
