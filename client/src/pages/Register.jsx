@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { apiUrl } from '../api';
+import { apiUrl, resendVerificationEmail } from '../api';
 import { useLocale } from '../context/LocaleContext';
 
 export default function Register() {
@@ -70,25 +70,8 @@ export default function Register() {
         )}
 
         {registered ? (
-          <div className="relative z-10 text-center py-6">
-            <div className="w-16 h-16 mx-auto mb-6 rounded-full bg-emerald-50 flex items-center justify-center">
-              <svg className="w-8 h-8 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-              </svg>
-            </div>
-            <h3 className="text-xl font-black text-slate-900 mb-2">Check your inbox! 📬</h3>
-            <p className="text-slate-600 font-medium mb-2">
-              We sent a verification link to <strong>{registeredEmail}</strong>.
-            </p>
-            <p className="text-slate-500 text-sm font-medium mb-8">
-              Click the link in the email to activate your account, then log in.
-            </p>
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 text-white rounded-xl font-bold shadow-md shadow-blue-500/20 hover:bg-blue-700 transition-colors"
-            >
-              Go to Login →
-            </Link>
+          <div className="relative z-10">
+            <RegisteredScreen email={registeredEmail} />
           </div>
         ) : (
           <>
@@ -202,6 +185,79 @@ export default function Register() {
                 </div>
               </form>
             )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RegisteredScreen({ email }) {
+  const [resendState, setResendState] = useState('idle'); // 'idle' | 'loading' | 'sent' | 'error'
+  const [resendErr, setResendErr] = useState('');
+
+  const handleResend = async () => {
+    setResendState('loading');
+    setResendErr('');
+    try {
+      await resendVerificationEmail(email);
+      setResendState('sent');
+    } catch (err) {
+      setResendErr(err.message || 'Failed to resend. Try again.');
+      setResendState('error');
+    }
+  };
+
+  return (
+    <div className="text-center py-6">
+      <div className="w-16 h-16 mx-auto mb-6 rounded-full bg-emerald-50 flex items-center justify-center">
+        <svg className="w-8 h-8 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+        </svg>
+      </div>
+      <h3 className="text-xl font-black text-slate-900 mb-2">Check your inbox! 📬</h3>
+      <p className="text-slate-600 font-medium mb-2">
+        We sent a verification link to <strong>{email}</strong>.
+      </p>
+      <p className="text-slate-500 text-sm font-medium mb-6">
+        Click the link in the email to activate your account, then log in.
+      </p>
+
+      <div className="flex flex-col gap-3">
+        <Link
+          to="/login"
+          className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-blue-600 text-white rounded-xl font-bold shadow-md shadow-blue-500/20 hover:bg-blue-700 transition-colors"
+        >
+          Go to Login →
+        </Link>
+
+        {resendState === 'sent' ? (
+          <p className="text-sm text-emerald-700 font-semibold py-2">New verification link sent — check your inbox!</p>
+        ) : (
+          <>
+            {resendErr && <p className="text-xs text-red-600 font-semibold">{resendErr}</p>}
+            <button
+              onClick={handleResend}
+              disabled={resendState === 'loading'}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors disabled:opacity-50"
+            >
+              {resendState === 'loading' ? (
+                <>
+                  <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  Sending…
+                </>
+              ) : (
+                <>
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                  Resend Verification Email
+                </>
+              )}
+            </button>
           </>
         )}
       </div>

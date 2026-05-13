@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { apiUrl } from '../api';
+import { apiUrl, resendVerificationEmail } from '../api';
 
 export default function VerifyEmail() {
   const [searchParams] = useSearchParams();
@@ -109,14 +109,10 @@ function ResendVerification() {
     setLoading(true);
     setErr('');
     try {
-      await fetch(apiUrl('/api/auth/resend-verification'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
-      });
+      await resendVerificationEmail(email.trim());
       setSent(true);
-    } catch {
-      setErr('Failed to send. Please try again.');
+    } catch (resendErr) {
+      setErr(resendErr.message || 'Failed to send. Please try again.');
     } finally {
       setLoading(false);
     }
