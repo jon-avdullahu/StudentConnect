@@ -3,14 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { fetchMyProfile, patchMyProfile, mergeStoredUser } from '../api';
 import { useLocale } from '../context/LocaleContext';
 
-function readStoredUser() {
-  try {
-    const raw = localStorage.getItem('user');
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
 
 function roleOf(u) {
   return String(u?.role || '').toLowerCase().trim();
