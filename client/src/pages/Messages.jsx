@@ -111,6 +111,7 @@ export default function Messages() {
   const [searchParams] = useSearchParams();
   const listingId = searchParams.get('listing');
   const teamThreadParam = searchParams.get('team');
+  const asTeamParam = searchParams.get('as_team') === '1';
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useLocale();
@@ -168,6 +169,9 @@ export default function Messages() {
   const isStudentLandlordThread = Boolean(effectiveListingId && isStudent);
   /** Only the team leader (first member by join order) can send messages to landlords. */
   const isTeamLeader = !team || (myId != null && team.leader_id === myId);
+  /** Student is messaging this landlord on behalf of their team (URL flag + has team + listing context). */
+  const sendAsTeam = Boolean(isStudent && team && asTeamParam && effectiveListingId);
+  const teamNames = team?.members?.map((m) => m.full_name).filter(Boolean).join(' & ') || '';
 
   /** Persist listing in the URL so refresh/share keeps landlord context (teammate-opened threads). */
   useEffect(() => {
@@ -426,6 +430,7 @@ export default function Messages() {
         receiver_id: otherId,
         listing_id: effectiveListingId || undefined,
         content: text,
+        as_team: sendAsTeam,
       });
       const data = await fetchMessageThread(otherId, threadFetchOpts);
       setThread(Array.isArray(data) ? data : []);
@@ -435,7 +440,7 @@ export default function Messages() {
     } finally {
       setSending(false);
     }
-  }, [otherId, myId, sending, emitTyping, threadFetchOpts, loadConversations, effectiveListingId]);
+  }, [otherId, myId, sending, emitTyping, threadFetchOpts, loadConversations, effectiveListingId, sendAsTeam]);
 
   const handleDraftChange = useCallback((e) => {
     setDraft(e.target.value);
@@ -468,6 +473,7 @@ export default function Messages() {
         receiver_id: receiverId,
         listing_id: effectiveListingId || undefined,
         content: text,
+        as_team: sendAsTeam,
       });
       setDraft('');
       const data = await fetchMessageThread(otherId, threadFetchOpts);
@@ -643,6 +649,11 @@ export default function Messages() {
                             <span className={`font-bold truncate ${unread ? 'text-slate-900' : 'text-slate-700'}`}>
                               {c.other_user_name}
                             </span>
+                            {c.thread_team_id != null && (
+                              <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-full bg-violet-600 text-white text-[9px] font-black uppercase tracking-wider">
+                                {t('messages.teamPill')}
+                              </span>
+                            )}
                           </div>
                           {c.last_message_time && (
                             <span className="text-xs text-slate-400 shrink-0 font-medium">
@@ -708,6 +719,11 @@ export default function Messages() {
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0 shadow-sm shadow-emerald-400/50" title="Online" />
                     )}
                     <h2 className="text-lg font-black text-slate-900 truncate">{peerName}</h2>
+                    {activeConvo?.thread_team_id != null && (
+                      <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-black uppercase tracking-wider">
+                        {t('messages.teamPill')}
+                      </span>
+                    )}
                   </div>
                   <div className="hidden md:flex items-center gap-2 shrink-0">
                     {activeConvo && (
@@ -877,8 +893,8 @@ export default function Messages() {
                               }`}
                             >
                               {msg.team_pair_label
-                                ? t('messages.listingTeamBadge', { names: msg.team_pair_label })
-                                : t('messages.listingTeamBadgeShort')}
+                                ? t('messages.teamMessageBadge', { names: msg.team_pair_label })
+                                : t('messages.teamMessageBadgeShort')}
                             </p>
                           )}
                           <p className="text-sm font-medium whitespace-pre-wrap break-words">{msg.content}</p>
@@ -1040,6 +1056,33 @@ export default function Messages() {
                     <p className="text-xs text-slate-500 font-medium">
                       Only the team leader can send messages to the landlord. You can view this conversation.
                     </p>
+                  </div>
+                )}
+
+                {/* Team-mode indicator pill for student-to-landlord threads */}
+                {sendAsTeam && (
+                  <div className="px-4 pt-3">
+                    <div className="flex flex-wrap items-center gap-2 bg-violet-50 border border-violet-200 rounded-xl px-3 py-2">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-black uppercase tracking-wider">
+                        {t('messages.teamPill')}
+                      </span>
+                      <span className="text-xs font-bold text-violet-900 truncate">
+                        {t('messages.sendingAsTeam')}
+                        {teamNames ? ` · ${teamNames}` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const params = new URLSearchParams(location.search);
+                          params.delete('as_team');
+                          const qs = params.toString();
+                          navigate(`${location.pathname}${qs ? `?${qs}` : ''}`, { replace: true });
+                        }}
+                        className="ml-auto text-[11px] font-bold text-violet-700 hover:text-violet-900 underline"
+                      >
+                        {t('messages.sendAsSelfSwitch')}
+                      </button>
+                    </div>
                   </div>
                 )}
 

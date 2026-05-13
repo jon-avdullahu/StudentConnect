@@ -199,10 +199,9 @@ exports.createMessage = async (req, res) => {
     let teamIdForMessage = null;
     if (listingFk && asTeam && sender.role === 'student') {
       const tinfo = await TeamModel.getMyTeamPayload(req.userId);
-      if (!tinfo || !tinfo.full) {
+      if (!tinfo) {
         return res.status(400).json({
-          error:
-            'You can only message as a team when your roommate group is complete (2/2).',
+          error: 'You must be on a team to send a team message.',
         });
       }
       teamIdForMessage = tinfo.id;

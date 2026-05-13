@@ -42,6 +42,20 @@ exports.getAllListings = async (req, res) => {
   }
 };
 
+exports.getMyListings = async (req, res) => {
+  try {
+    const user = await UserModel.findById(req.userId);
+    if (!user || user.role !== 'landlord') {
+      return res.status(403).json({ error: 'Only landlords can view their listings.' });
+    }
+    const listings = await ListingModel.getAllForOwner(req.userId);
+    res.json(listings);
+  } catch (err) {
+    console.error('Error fetching my listings:', err);
+    res.status(500).json({ error: 'Failed to fetch your listings' });
+  }
+};
+
 exports.getListingById = async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);

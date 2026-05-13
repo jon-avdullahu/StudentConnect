@@ -72,6 +72,11 @@ export default function Navbar() {
               {t('nav.roommates')}
             </Link>
           )}
+          {!isStudentRole(user) && user && (
+            <Link to="/my-listings" className="px-4 sm:px-6 py-2 text-sm font-semibold text-slate-600 hover:text-blue-600 rounded-full hover:bg-white hover:shadow-sm transition-all">
+              {t('nav.myListings')}
+            </Link>
+          )}
           {!isStudentRole(user) && (
             <Link to="/create" className="px-4 sm:px-6 py-2 text-sm font-semibold text-slate-600 hover:text-blue-600 rounded-full hover:bg-white hover:shadow-sm transition-all">
               {t('nav.postListing')}

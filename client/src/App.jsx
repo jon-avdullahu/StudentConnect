@@ -6,6 +6,7 @@ import Register from './pages/Register';
 import CreateListing from './pages/CreateListing';
 import ListingDetail from './pages/ListingDetail';
 import EditListing from './pages/EditListing';
+import MyListings from './pages/MyListings';
 import Messages from './pages/Messages';
 import Team from './pages/Team';
 import ProfileSettings from './pages/ProfileSettings';
@@ -29,6 +30,7 @@ function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/create" element={<CreateListing />} />
+            <Route path="/my-listings" element={<MyListings />} />
             <Route path="/listing/:id" element={<ListingDetail />} />
             <Route path="/listing/:id/edit" element={<EditListing />} />
             <Route path="/messages" element={<Messages />} />

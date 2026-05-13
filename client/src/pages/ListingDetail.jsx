@@ -30,6 +30,7 @@ export default function ListingDetail() {
   const [showReport, setShowReport] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   useEffect(() => {
     setMe(readStoredUser());
@@ -39,6 +40,26 @@ export default function ListingDetail() {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setLightboxOpen(false);
+      } else if (e.key === 'ArrowRight') {
+        setActivePhoto((i) => i + 1);
+      } else if (e.key === 'ArrowLeft') {
+        setActivePhoto((i) => i - 1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [lightboxOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -99,7 +120,10 @@ export default function ListingDetail() {
   const photos = Array.isArray(listing.photos) && listing.photos.length > 0
     ? listing.photos.map(assetUrl)
     : [PLACEHOLDER];
-  const mainSrc = photos[activePhoto] || PLACEHOLDER;
+  const safeActive = ((activePhoto % photos.length) + photos.length) % photos.length;
+  const mainSrc = photos[safeActive] || PLACEHOLDER;
+  const goPrevPhoto = () => setActivePhoto((i) => (((i - 1) % photos.length) + photos.length) % photos.length);
+  const goNextPhoto = () => setActivePhoto((i) => (i + 1) % photos.length);
   const ownerName = (listing.owner_full_name || '').trim() || t('listing.ownerFallback');
   const ownerId = listing.owner_id;
   const isOwner = me && ownerId != null && Number(me.id) === Number(ownerId);
@@ -151,11 +175,18 @@ export default function ListingDetail() {
 
       <div className="bg-white rounded-[2rem] border border-slate-100 shadow-sm overflow-hidden">
         <div className="relative bg-slate-100 px-4 py-5 md:px-6 md:py-6">
-          <img
-            src={mainSrc}
-            alt=""
-            className="mx-auto block max-h-40 sm:max-h-44 md:max-h-48 w-auto max-w-full object-contain rounded-xl shadow-sm ring-1 ring-slate-200/60"
-          />
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(true)}
+            aria-label="Enlarge photo"
+            className="block w-full cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl"
+          >
+            <img
+              src={mainSrc}
+              alt=""
+              className="mx-auto block max-h-40 sm:max-h-44 md:max-h-48 w-auto max-w-full object-contain rounded-xl shadow-sm ring-1 ring-slate-200/60"
+            />
+          </button>
           <div className="absolute top-3 right-3 md:top-4 md:right-4 bg-white/95 backdrop-blur-md px-3 py-2 md:px-4 md:py-2.5 rounded-xl shadow-md border border-white/20">
             <span className="font-black text-slate-900 text-base md:text-lg tracking-tight">€{listing.price}</span>
             <span className="text-xs text-slate-500 font-bold ml-1 uppercase">{t('listingDetail.priceSuffix')}</span>
@@ -168,9 +199,12 @@ export default function ListingDetail() {
               <button
                 key={`${url}-${i}`}
                 type="button"
-                onClick={() => setActivePhoto(i)}
+                onClick={() => {
+                  setActivePhoto(i);
+                  setLightboxOpen(true);
+                }}
                 className={`shrink-0 w-20 h-20 rounded-xl overflow-hidden border-2 transition-all ${
-                  i === activePhoto ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-transparent opacity-70 hover:opacity-100'
+                  i === safeActive ? 'border-blue-500 ring-2 ring-blue-500/20' : 'border-transparent opacity-70 hover:opacity-100'
                 }`}
               >
                 <img src={url} alt="" className="h-full w-full object-cover" />
@@ -308,17 +342,37 @@ export default function ListingDetail() {
 
           {canMessage && !occupancyBlocked && (
             <div className="mt-10 pt-8 border-t border-slate-100">
-              <Link
-                to={{
-                  pathname: `/messages/${ownerId}`,
-                  search: new URLSearchParams({ listing: String(listing.id) }).toString(),
-                }}
-                state={{ peerName: ownerName }}
-                className="inline-flex items-center justify-center w-full sm:w-auto font-bold bg-blue-600 text-white px-8 py-4 rounded-2xl shadow-lg shadow-blue-500/25 hover:bg-blue-700 transition-all active:scale-[0.99]"
-              >
-                {t('listing.contactLandlord')}
-              </Link>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <Link
+                  to={{
+                    pathname: `/messages/${ownerId}`,
+                    search: new URLSearchParams({ listing: String(listing.id) }).toString(),
+                  }}
+                  state={{ peerName: ownerName }}
+                  className="inline-flex items-center justify-center w-full sm:w-auto font-bold bg-blue-600 text-white px-8 py-4 rounded-2xl shadow-lg shadow-blue-500/25 hover:bg-blue-700 transition-all active:scale-[0.99]"
+                >
+                  {t('listing.contactLandlord')}
+                </Link>
+                {team && (maxOcc == null || teamSize <= maxOcc) && (
+                  <Link
+                    to={{
+                      pathname: `/messages/${ownerId}`,
+                      search: new URLSearchParams({
+                        listing: String(listing.id),
+                        as_team: '1',
+                      }).toString(),
+                    }}
+                    state={{ peerName: ownerName }}
+                    className="inline-flex items-center justify-center w-full sm:w-auto font-bold bg-violet-600 text-white px-8 py-4 rounded-2xl shadow-lg shadow-violet-500/25 hover:bg-violet-700 transition-all active:scale-[0.99]"
+                  >
+                    {t('listing.messageAsTeam')}
+                  </Link>
+                )}
+              </div>
               <p className="mt-3 text-sm text-slate-500 font-medium">{t('listing.contactHint')}</p>
+              {team && (maxOcc == null || teamSize <= maxOcc) && (
+                <p className="mt-1 text-sm text-violet-700 font-medium">{t('listing.teamContactHint')}</p>
+              )}
             </div>
           )}
 
@@ -355,6 +409,89 @@ export default function ListingDetail() {
           )}
         </div>
       </div>
+
+      {lightboxOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Photo viewer"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 sm:p-8"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setLightboxOpen(false);
+            }}
+            aria-label="Close photo viewer"
+            className="absolute top-4 right-4 z-10 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-2xl font-bold backdrop-blur-md transition-colors"
+          >
+            ×
+          </button>
+
+          {photos.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goPrevPhoto();
+                }}
+                aria-label="Previous photo"
+                className="absolute left-2 sm:left-6 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-2xl font-bold backdrop-blur-md transition-colors"
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goNextPhoto();
+                }}
+                aria-label="Next photo"
+                className="absolute right-2 sm:right-6 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-2xl font-bold backdrop-blur-md transition-colors"
+              >
+                ›
+              </button>
+            </>
+          )}
+
+          <div
+            className="relative max-w-6xl w-full h-full flex flex-col items-center justify-center gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={mainSrc}
+              alt=""
+              className="max-h-[80vh] max-w-full w-auto h-auto object-contain rounded-xl shadow-2xl"
+            />
+            {photos.length > 1 && (
+              <>
+                <p className="text-white/80 text-xs font-bold tracking-wide">
+                  {safeActive + 1} / {photos.length}
+                </p>
+                <div className="flex gap-2 overflow-x-auto max-w-full px-2">
+                  {photos.map((url, i) => (
+                    <button
+                      key={`lb-${url}-${i}`}
+                      type="button"
+                      onClick={() => setActivePhoto(i)}
+                      className={`shrink-0 w-14 h-14 rounded-lg overflow-hidden border-2 transition-all ${
+                        i === safeActive
+                          ? 'border-white ring-2 ring-white/40'
+                          : 'border-transparent opacity-60 hover:opacity-100'
+                      }`}
+                    >
+                      <img src={url} alt="" className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
