@@ -166,6 +166,8 @@ export default function Messages() {
 
   const isStudentDm = !effectiveListingId && isStudent;
   const isStudentLandlordThread = Boolean(effectiveListingId && isStudent);
+  /** Only the team leader (first member by join order) can send messages to landlords. */
+  const isTeamLeader = !team || (myId != null && team.leader_id === myId);
 
   /** Persist listing in the URL so refresh/share keeps landlord context (teammate-opened threads). */
   useEffect(() => {
@@ -1032,8 +1034,17 @@ export default function Messages() {
                   </div>
                 )}
 
-                {/* Student → Landlord: fill-in template chips */}
-                {isStudent && !isStudentDm && effectiveListingId && (
+                {/* Non-leader team member viewing a landlord thread */}
+                {isStudent && !isStudentDm && effectiveListingId && !isTeamLeader && (
+                  <div className="px-4 py-3 text-center">
+                    <p className="text-xs text-slate-500 font-medium">
+                      Only the team leader can send messages to the landlord. You can view this conversation.
+                    </p>
+                  </div>
+                )}
+
+                {/* Student → Landlord: fill-in template chips (leader only) */}
+                {isStudent && !isStudentDm && effectiveListingId && isTeamLeader && (
                   <div className="px-4 pt-2 pb-1">
                     <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1 -mx-1 px-1">
                       {LANDLORD_MSG_TEMPLATES.map((tpl) => (
@@ -1084,12 +1095,14 @@ export default function Messages() {
                 )}
 
                 {(isStudentDm || isStudentLandlordThread || isLandlord) ? (
-                  /* All users: no free-text — templates/chips only */
+                  /* No free-text — templates/chips only */
                   <div className="px-4 py-4">
                     <p className="text-xs text-slate-400 font-medium text-center">
                       {isStudentDm
                         ? 'Use the quick replies above to start the conversation.'
-                        : 'Select a message template above to send a reply.'}
+                        : isStudentLandlordThread && !isTeamLeader
+                          ? 'You are viewing this conversation as a team member.'
+                          : 'Select a message template above to send a reply.'}
                     </p>
                   </div>
                 ) : (

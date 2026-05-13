@@ -92,16 +92,27 @@ class TeamModel {
     return result.rowCount > 0;
   }
 
+  /** The first member to join a team (by joined_at) is considered the team leader. */
+  static async getTeamLeaderId(teamId) {
+    const r = await pool.query(
+      `SELECT user_id FROM team_members WHERE team_id = $1 ORDER BY joined_at ASC, user_id ASC LIMIT 1`,
+      [teamId]
+    );
+    return r.rows[0]?.user_id ?? null;
+  }
+
   static async getMyTeamPayload(userId) {
     const team = await this.getTeamForUser(userId);
     if (!team) return null;
     const members = await this.getTeamMembers(team.id);
+    const leaderId = await this.getTeamLeaderId(team.id);
     return {
       id: team.id,
       member_count: team.member_count,
       max: TEAM_MAX,
-      full: team.member_count >= 2,    // unlocks team features (messaging landlord as group etc.)
-      maxed: team.member_count >= TEAM_MAX, // true when no more members can be added
+      full: team.member_count >= 2,    // unlocks team features
+      maxed: team.member_count >= TEAM_MAX,
+      leader_id: leaderId,
       members,
     };
   }

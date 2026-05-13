@@ -61,7 +61,6 @@ export default function Team() {
   const { team, onlineUsers, refresh: refreshTeam, handleLeaveTeam, leaving } = useTeam();
 
   const [messages, setMessages] = useState([]);
-  const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [loadingChat, setLoadingChat] = useState(false);
 
@@ -192,21 +191,6 @@ export default function Team() {
   }, [searchQuery]);
 
   // ── Send message ──────────────────────────────────────────────────────────
-  const handleSend = async (e) => {
-    e.preventDefault();
-    if (!draft.trim() || sending) return;
-    setSending(true);
-    setError('');
-    try {
-      await sendTeamMessage(draft.trim());
-      setDraft('');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSending(false);
-    }
-  };
-
   const handleQuickReply = async (text) => {
     if (sending) return;
     setSending(true);
@@ -380,10 +364,13 @@ export default function Team() {
                       <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
                     )}
                   </div>
-                  <span className="flex-1 text-sm font-semibold text-slate-800 truncate">
+                  <span className="flex-1 text-sm font-semibold text-slate-800 truncate flex items-center gap-1.5">
                     {m.full_name}
+                    {Number(m.id) === Number(team.leader_id) && (
+                      <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-200">Leader</span>
+                    )}
                     {Number(m.id) === Number(myId) && (
-                      <span className="ml-1 text-xs text-slate-400">(you)</span>
+                      <span className="text-xs text-slate-400">(you)</span>
                     )}
                   </span>
                   {Number(m.id) !== Number(myId) && (
@@ -592,44 +579,23 @@ export default function Team() {
             <div ref={bottomRef} />
           </div>
 
-          {/* Quick-reply chips */}
-          <div className="px-4 pt-3 pb-1 border-t border-slate-100 flex flex-wrap gap-2">
-            {TEAM_CHAT_TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                disabled={sending}
-                onClick={() => handleQuickReply(tpl.text)}
-                className="px-3 py-1.5 text-xs font-semibold rounded-full border border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100 hover:border-violet-300 disabled:opacity-50 disabled:pointer-events-none transition-colors"
-              >
-                {tpl.text}
-              </button>
-            ))}
+          {/* Quick-reply chips — only way to send in team chat */}
+          <div className="border-t border-slate-100 px-4 pt-3 pb-4">
+            <p className="text-[11px] text-slate-400 font-medium mb-2">Quick replies</p>
+            <div className="flex flex-wrap gap-2">
+              {TEAM_CHAT_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  disabled={sending}
+                  onClick={() => handleQuickReply(tpl.text)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-full border border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100 hover:border-violet-300 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+                >
+                  {tpl.text}
+                </button>
+              ))}
+            </div>
           </div>
-
-          {/* Compose */}
-          <form onSubmit={handleSend} className="px-4 pt-2 pb-3 flex gap-2 items-end">
-            <textarea
-              rows={1}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSend(e);
-                }
-              }}
-              placeholder="Message your team…"
-              className="flex-1 resize-none px-4 py-2.5 text-sm border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-violet-300 bg-slate-50 min-h-[40px] max-h-[120px]"
-            />
-            <button
-              type="submit"
-              disabled={sending || !draft.trim()}
-              className="px-4 py-2.5 bg-violet-600 text-white text-sm font-black rounded-2xl hover:bg-violet-700 disabled:opacity-50 transition-colors shrink-0"
-            >
-              Send
-            </button>
-          </form>
         </div>
       </div>
     </div>
