@@ -70,6 +70,7 @@ function pickListingIdFromThread(thread, landlordId) {
   return best;
 }
 
+// Student ↔ Student: immediate send chips (no editing)
 const STUDENT_DM_TEMPLATES = [
   { id: 'looking',  text: 'Are you still looking for a roommate?' },
   { id: 'invite',   text: 'Sounds good — invite me to your team!' },
@@ -81,11 +82,18 @@ const STUDENT_DM_TEMPLATES = [
   { id: 'thanks',   text: 'Thanks for reaching out!' },
 ];
 
+// Student → Landlord: fill-in templates (slot = label for the input the student completes)
+const LANDLORD_MSG_TEMPLATES = [
+  { id: 'viewdate',  prefix: "I'd like to schedule a viewing on ", slot: 'date', suffix: '.', inputType: 'date',    placeholder: 'Pick a date' },
+  { id: 'movein',    prefix: 'I am looking to move in from ',        slot: 'date', suffix: '.', inputType: 'date',    placeholder: 'Pick a date' },
+  { id: 'teamsize',  prefix: 'We are a team of ',                    slot: 'number', suffix: ' students looking for this property.', inputType: 'number', placeholder: 'e.g. 2' },
+  { id: 'question',  prefix: 'I have a question: ',                  slot: 'text',  suffix: '',  inputType: 'text',   placeholder: 'Type your question…' },
+];
+
 export default function Messages() {
   const { userId } = useParams();
   const [searchParams] = useSearchParams();
   const listingId = searchParams.get('listing');
-  const contactParam = searchParams.get('contact');
   const teamThreadParam = searchParams.get('team');
   const navigate = useNavigate();
   const location = useLocation();
@@ -110,11 +118,12 @@ export default function Messages() {
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const bottomRef = useRef(null);
-  const [listingSendMode, setListingSendMode] = useState('self');
   const [isPeerTyping, setIsPeerTyping] = useState(false);
   const typingTimeoutRef = useRef(null);
   const isTypingRef = useRef(false);
   const [myPhone, setMyPhone] = useState(null);
+  const [activeFillIn, setActiveFillIn] = useState(null); // { template, value }
+
 
   const isStudent = String(me?.role || '')
     .toLowerCase()
@@ -136,7 +145,7 @@ export default function Messages() {
   const effectiveListingId = listingId || listingIdFromThread;
 
   const isStudentDm = !effectiveListingId && isStudent;
-  const canSendAsTeam = Boolean(effectiveListingId && isStudent && team?.full);
+  const isStudentLandlordThread = Boolean(effectiveListingId && isStudent);
 
   /** Persist listing in the URL so refresh/share keeps landlord context (teammate-opened threads). */
   useEffect(() => {
@@ -321,9 +330,10 @@ export default function Messages() {
     return () => window.removeEventListener('studentconnect-messages-read', onRead);
   }, [otherId]);
 
-  /** Reset typing state when switching conversations. */
+  /** Reset typing state and fill-in panel when switching conversations. */
   useEffect(() => {
     setIsPeerTyping(false);
+    setActiveFillIn(null);
     isTypingRef.current = false;
     clearTimeout(typingTimeoutRef.current);
     if (otherId && Number.isFinite(otherId)) {
@@ -348,20 +358,6 @@ export default function Messages() {
       cancelled = true;
     };
   }, [effectiveListingId]);
-
-  useEffect(() => {
-    if (!effectiveListingId) {
-      setListingSendMode('self');
-      return;
-    }
-    setListingSendMode(contactParam === 'team' ? 'team' : 'self');
-  }, [effectiveListingId, contactParam]);
-
-  useEffect(() => {
-    if (listingSendMode === 'team' && !canSendAsTeam) {
-      setListingSendMode('self');
-    }
-  }, [listingSendMode, canSendAsTeam]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -446,7 +442,6 @@ export default function Messages() {
         receiver_id: receiverId,
         listing_id: effectiveListingId || undefined,
         content: text,
-        as_team: Boolean(effectiveListingId && canSendAsTeam && listingSendMode === 'team'),
       });
       setDraft('');
       const data = await fetchMessageThread(otherId, threadFetchOpts);
@@ -826,37 +821,6 @@ export default function Messages() {
                     )}
                   </div>
                 )}
-                {effectiveListingId && isStudent && canSendAsTeam && (
-                  <div className="px-4 pt-3">
-                    <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-2">
-                      {t('messages.listingSendModeLabel')}
-                    </p>
-                    <div className="flex rounded-xl border border-slate-200 p-1 bg-slate-50 gap-1 max-w-md">
-                      <button
-                        type="button"
-                        onClick={() => setListingSendMode('self')}
-                        className={`flex-1 rounded-lg py-2.5 text-sm font-black transition-colors ${
-                          listingSendMode === 'self'
-                            ? 'bg-white text-blue-700 shadow-sm'
-                            : 'text-slate-500 hover:text-slate-700'
-                        }`}
-                      >
-                        {t('messages.sendAsSelf')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setListingSendMode('team')}
-                        className={`flex-1 rounded-lg py-2.5 text-sm font-black transition-colors ${
-                          listingSendMode === 'team'
-                            ? 'bg-violet-600 text-white shadow-sm'
-                            : 'text-slate-500 hover:text-slate-700'
-                        }`}
-                      >
-                        {t('messages.sendAsTeam')}
-                      </button>
-                    </div>
-                  </div>
-                )}
                 {isStudentDm && (
                   <div className="px-4 pt-3 pb-1">
                     <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1 -mx-1 px-1">
@@ -899,11 +863,64 @@ export default function Messages() {
                   </div>
                 )}
 
-                {isStudentDm ? (
-                  /* Student-to-student: no free-text input — chips only */
+                {/* Student → Landlord: fill-in template chips */}
+                {isStudent && !isStudentDm && effectiveListingId && (
+                  <div className="px-4 pt-2 pb-1">
+                    <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1 -mx-1 px-1">
+                      {LANDLORD_MSG_TEMPLATES.map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          disabled={sending}
+                          onClick={() => setActiveFillIn(activeFillIn?.template.id === tpl.id ? null : { template: tpl, value: '' })}
+                          className={`shrink-0 px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors whitespace-nowrap shadow-sm disabled:opacity-40 disabled:pointer-events-none ${
+                            activeFillIn?.template.id === tpl.id
+                              ? 'border-blue-400 bg-blue-50 text-blue-700'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50'
+                          }`}
+                        >
+                          {tpl.prefix.trim()}{tpl.slot === 'date' ? ' 📅' : tpl.slot === 'number' ? ' #' : ' …'}
+                        </button>
+                      ))}
+                    </div>
+                    {activeFillIn && (
+                      <div className="mt-2 flex items-center gap-2">
+                        <span className="text-xs font-semibold text-slate-500 shrink-0">{activeFillIn.template.prefix}</span>
+                        <input
+                          autoFocus
+                          type={activeFillIn.template.inputType}
+                          placeholder={activeFillIn.template.placeholder}
+                          value={activeFillIn.value}
+                          onChange={(e) => setActiveFillIn({ ...activeFillIn, value: e.target.value })}
+                          className="flex-1 min-w-0 bg-white border border-blue-300 rounded-xl px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                        />
+                        {activeFillIn.template.suffix && (
+                          <span className="text-xs font-semibold text-slate-500 shrink-0">{activeFillIn.template.suffix}</span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={!activeFillIn.value.trim() || sending}
+                          onClick={() => {
+                            const text = `${activeFillIn.template.prefix}${activeFillIn.value.trim()}${activeFillIn.template.suffix}`;
+                            handleUseTemplate(text);
+                            setActiveFillIn(null);
+                          }}
+                          className="shrink-0 px-3 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                        >
+                          Send
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {(isStudentDm || isStudentLandlordThread) ? (
+                  /* Student conversations: no free-text — chips/templates only */
                   <div className="px-4 py-4">
                     <p className="text-xs text-slate-400 font-medium text-center">
-                      Use the quick replies above to start the conversation.
+                      {isStudentDm
+                        ? 'Use the quick replies above to start the conversation.'
+                        : 'Select a message template above to contact the landlord.'}
                     </p>
                   </div>
                 ) : (

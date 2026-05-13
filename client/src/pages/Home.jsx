@@ -11,6 +11,9 @@ export default function Home() {
   const [search, setSearch] = useState('');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
+  const [propertyType, setPropertyType] = useState('');
+  const [bedrooms, setBedrooms] = useState('');
+  const [furnished, setFurnished] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const fetchListings = useCallback(() => {
@@ -20,6 +23,9 @@ export default function Home() {
     if (search.trim()) q.set('search', search.trim());
     if (minPrice) q.set('min_price', minPrice);
     if (maxPrice) q.set('max_price', maxPrice);
+    if (propertyType) q.set('property_type', propertyType);
+    if (bedrooms) q.set('bedrooms', bedrooms);
+    if (furnished) q.set('furnished', furnished);
     const qs = q.toString();
     fetch(apiUrl(`/api/listings${qs ? `?${qs}` : ''}`))
       .then(res => res.json())
@@ -31,7 +37,7 @@ export default function Home() {
         setError(t('home.fetchError'));
         setLoading(false);
       });
-  }, [search, minPrice, maxPrice, t]);
+  }, [search, minPrice, maxPrice, propertyType, bedrooms, furnished, t]);
 
   useEffect(() => { fetchListings(); }, [fetchListings]);
 
@@ -116,40 +122,79 @@ export default function Home() {
           </button>
 
           {filtersOpen && (
-            <div className="mt-4 flex flex-col sm:flex-row items-center justify-center gap-4 animate-fade-in">
-              <div className="flex items-center gap-2">
-                <label htmlFor="minPrice" className="text-sm font-bold text-slate-600">{t('home.minPrice')}</label>
+            <div className="mt-5 grid grid-cols-2 sm:grid-cols-3 gap-3 text-left animate-fade-in">
+              {/* Price range */}
+              <div>
+                <label htmlFor="minPrice" className="text-xs font-bold text-slate-500 uppercase tracking-wide block mb-1">{t('home.minPrice')}</label>
                 <input
-                  id="minPrice"
-                  type="number"
-                  min="0"
-                  value={minPrice}
-                  onChange={(e) => setMinPrice(e.target.value)}
+                  id="minPrice" type="number" min="0"
+                  value={minPrice} onChange={(e) => setMinPrice(e.target.value)}
                   placeholder="0"
-                  className="w-28 bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
                 />
               </div>
-              <span className="text-slate-300 font-bold">—</span>
-              <div className="flex items-center gap-2">
-                <label htmlFor="maxPrice" className="text-sm font-bold text-slate-600">{t('home.maxPrice')}</label>
+              <div>
+                <label htmlFor="maxPrice" className="text-xs font-bold text-slate-500 uppercase tracking-wide block mb-1">{t('home.maxPrice')}</label>
                 <input
-                  id="maxPrice"
-                  type="number"
-                  min="0"
-                  value={maxPrice}
-                  onChange={(e) => setMaxPrice(e.target.value)}
+                  id="maxPrice" type="number" min="0"
+                  value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)}
                   placeholder="∞"
-                  className="w-28 bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
                 />
               </div>
-              {(minPrice || maxPrice) && (
-                <button
-                  type="button"
-                  onClick={() => { setMinPrice(''); setMaxPrice(''); }}
-                  className="text-xs font-bold text-red-500 hover:text-red-600 transition-colors"
+              {/* Property type */}
+              <div>
+                <label htmlFor="propType" className="text-xs font-bold text-slate-500 uppercase tracking-wide block mb-1">Type</label>
+                <select
+                  id="propType"
+                  value={propertyType} onChange={(e) => setPropertyType(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
                 >
-                  {t('home.clearFilters')}
-                </button>
+                  <option value="">Any type</option>
+                  <option value="apartment">Apartment</option>
+                  <option value="house">House</option>
+                  <option value="studio">Studio</option>
+                  <option value="shared_room">Shared Room</option>
+                </select>
+              </div>
+              {/* Bedrooms */}
+              <div>
+                <label htmlFor="filterBeds" className="text-xs font-bold text-slate-500 uppercase tracking-wide block mb-1">Min Bedrooms</label>
+                <select
+                  id="filterBeds"
+                  value={bedrooms} onChange={(e) => setBedrooms(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                >
+                  <option value="">Any</option>
+                  <option value="1">1+</option>
+                  <option value="2">2+</option>
+                  <option value="3">3+</option>
+                  <option value="4">4+</option>
+                </select>
+              </div>
+              {/* Furnished */}
+              <div>
+                <label htmlFor="filterFurn" className="text-xs font-bold text-slate-500 uppercase tracking-wide block mb-1">Furnished</label>
+                <select
+                  id="filterFurn"
+                  value={furnished} onChange={(e) => setFurnished(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                >
+                  <option value="">Any</option>
+                  <option value="true">Furnished only</option>
+                </select>
+              </div>
+              {/* Clear */}
+              {(minPrice || maxPrice || propertyType || bedrooms || furnished) && (
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={() => { setMinPrice(''); setMaxPrice(''); setPropertyType(''); setBedrooms(''); setFurnished(''); }}
+                    className="w-full text-sm font-bold text-red-500 hover:text-red-600 bg-red-50 hover:bg-red-100 rounded-xl px-4 py-2.5 transition-colors"
+                  >
+                    {t('home.clearFilters')}
+                  </button>
+                </div>
               )}
             </div>
           )}

@@ -138,6 +138,21 @@ exports.createMessage = async (req, res) => {
         if (Number(listing.owner_id) !== receiverId) {
           return res.status(400).json({ error: 'You can only contact the owner of that listing.' });
         }
+
+        // Occupancy check: team size must not exceed the listing's max_occupants
+        if (listing.max_occupants != null) {
+          const tinfo = await TeamModel.getMyTeamPayload(req.userId);
+          const teamSize = tinfo?.member_count ?? 1; // solo = 1
+          if (teamSize > listing.max_occupants) {
+            return res.status(403).json({
+              error: `This property fits a maximum of ${listing.max_occupants} person(s). Your team has ${teamSize} members.`,
+              occupancyExceeded: true,
+              max_occupants: listing.max_occupants,
+              team_size: teamSize,
+            });
+          }
+        }
+
         listingFk = lid;
       } else if (sender.role === 'landlord') {
         if (receiver.role !== 'student') {
