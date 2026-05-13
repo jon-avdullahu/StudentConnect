@@ -1,14 +1,15 @@
 const { pool } = require('../db');
 const TeamModel = require('../models/teamModel');
+const { TEAM_MAX } = require('../models/teamModel');
 const UserModel = require('../models/userModel');
 const MessageModel = require('../models/messageModel');
 const { emitToUser } = require('../services/socketService');
 
 const INVITE_LINE =
-  'Team invite: hunt for housing together as a group. Tap Join team if you are in.';
+  `Team invite: hunt for housing together (up to ${TEAM_MAX} students). Tap Join team if you are in.`;
 
 const TEAM_COMPLETE_LINE =
-  'Team updated — a new member joined your group! You can browse listings and message landlords together or on your own.';
+  `Team updated — a new member joined your group! You can have up to ${TEAM_MAX} members.`;
 
 exports.getMine = async (req, res) => {
   try {
@@ -38,6 +39,15 @@ exports.invite = async (req, res) => {
       return res.status(403).json({ error: 'Only students can form roommate teams.' });
     }
 
+    // Inviter's team must not be at the size limit
+    if (await TeamModel.userInFullTeam(inviterId)) {
+      return res.status(400).json({ error: `Your team is already full (${TEAM_MAX}/${TEAM_MAX}).` });
+    }
+    // Invitee must not already be in any team
+    const peerTeam = await TeamModel.getTeamForUser(peerId);
+    if (peerTeam) {
+      return res.status(400).json({ error: 'That student is already part of a team.' });
+    }
     if (await TeamModel.sameTeam(inviterId, peerId)) {
       return res.status(400).json({ error: 'You are already teammates.' });
     }
@@ -149,10 +159,21 @@ exports.accept = async (req, res) => {
       return res.status(403).json({ error: 'Only students can join a team.' });
     }
 
+    // Enforce 1-team-at-a-time: check BEFORE accepting
+    const alreadyInTeam = await pool.query(
+      `SELECT 1 FROM team_members WHERE user_id = $1 LIMIT 1`,
+      [inviteeId]
+    );
+    if (alreadyInTeam.rowCount > 0) {
+      return res.status(400).json({
+        error: 'You are already part of a team. Leave your current team before joining another.',
+      });
+    }
+
     const result = await TeamModel.acceptInvitation(invitationId, inviteeId);
     if (!result.ok) {
       if (result.reason === 'full') {
-        return res.status(409).json({ error: 'This team is already full.' });
+        return res.status(409).json({ error: `This team is already full (${TEAM_MAX}/${TEAM_MAX}).` });
       }
       return res.status(400).json({ error: 'Invitation is not valid or already handled.' });
     }

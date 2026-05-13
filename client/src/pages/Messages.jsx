@@ -894,7 +894,7 @@ export default function Messages() {
                   <div className="px-4 pt-3 flex flex-col gap-2">
                     <button
                       type="button"
-                      disabled={invitingTeam || !otherId}
+                      disabled={invitingTeam || !otherId || Boolean(team?.maxed)}
                       onClick={handleInviteTeam}
                       className="w-full sm:w-auto px-4 py-2.5 rounded-xl border-2 border-violet-200 bg-violet-50 text-violet-900 text-sm font-black hover:bg-violet-100 disabled:opacity-50 disabled:pointer-events-none transition-colors"
                     >
