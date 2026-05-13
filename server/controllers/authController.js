@@ -32,10 +32,14 @@ exports.register = async (req, res) => {
     const user = await UserModel.create(email, passwordHash, fullName, university, validRole, verificationToken);
 
     if (verificationToken) {
+      console.log('[auth] register: sending verification email to', email);
       // Fire-and-forget — don't let email failure block registration
-      sendVerificationEmail(email, verificationToken).catch((err) =>
-        console.error('[email] Failed to send verification email:', err.message)
-      );
+      sendVerificationEmail(email, verificationToken).then(() => {
+        console.log('[auth] register: verification email dispatched OK to', email);
+      }).catch((err) => {
+        console.error('[auth] register: FAILED to send verification email to', email, '—', err.message);
+        console.error('[auth] Full send error:', err);
+      });
     }
 
     const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '7d' });
@@ -123,9 +127,13 @@ exports.resendVerification = async (req, res) => {
     }
     const token = crypto.randomBytes(32).toString('hex');
     await UserModel.storeVerificationToken(user.id, token);
-    sendVerificationEmail(user.email, token).catch((err) =>
-      console.error('[email] Failed to resend verification:', err.message)
-    );
+    console.log('[auth] resendVerification: sending verification email to', user.email);
+    sendVerificationEmail(user.email, token).then(() => {
+      console.log('[auth] resendVerification: email dispatched OK to', user.email);
+    }).catch((err) => {
+      console.error('[auth] resendVerification: FAILED to send email to', user.email, '—', err.message);
+      console.error('[auth] Full resend error:', err);
+    });
     res.json({ message: 'If that account exists and is unverified, a new link has been sent.' });
   } catch (err) {
     console.error('resendVerification error:', err);
@@ -146,9 +154,13 @@ exports.forgotPassword = async (req, res) => {
 
     const code = Math.floor(100000 + Math.random() * 900000).toString();
     await UserModel.storePasswordResetCode(user.id, code);
-    sendPasswordResetEmail(user.email, code).catch((err) =>
-      console.error('[email] Failed to send password reset email:', err.message)
-    );
+    console.log('[auth] forgotPassword: sending reset code email to', user.email);
+    sendPasswordResetEmail(user.email, code).then(() => {
+      console.log('[auth] forgotPassword: reset email dispatched OK to', user.email);
+    }).catch((err) => {
+      console.error('[auth] forgotPassword: FAILED to send reset email to', user.email, '—', err.message);
+      console.error('[auth] Full reset email error:', err);
+    });
 
     res.json({ message: 'If that account exists, a reset code has been sent to your inbox.' });
   } catch (err) {
