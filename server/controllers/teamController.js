@@ -207,12 +207,15 @@ exports.leave = async (req, res) => {
       return res.status(400).json({ error: 'You are not currently in a team.' });
     }
 
-    // Notify partner (if any) in real-time
-    if (result.partner_id) {
-      emitToUser(result.partner_id, 'team_update', { action: 'partner_left', team_id: result.team_id });
+    // Notify every remaining member so their UI refreshes. When the team got
+    // dissolved (≤ 1 person left), the lone remaining student's client will
+    // call fetchMyTeam and see no team — re-enabling create/invite flows.
+    const action = result.dissolved ? 'team_dissolved' : 'partner_left';
+    for (const pid of result.remaining_member_ids || []) {
+      emitToUser(pid, 'team_update', { action, team_id: result.team_id });
     }
 
-    res.json({ ok: true });
+    res.json({ ok: true, dissolved: result.dissolved });
   } catch (err) {
     console.error('team leave:', err);
     res.status(500).json({ error: 'Failed to leave team.' });
@@ -274,13 +277,19 @@ exports.removeMember = async (req, res) => {
       return res.status(400).json({ error: 'That user is not in your team.' });
     }
 
-    await TeamModel.removeTeamMember(team.id, targetId);
+    const result = await TeamModel.removeTeamMember(team.id, targetId);
 
-    // Notify the removed member and remaining team members
+    // Always notify the removed user
     emitToUser(targetId, 'team_update', { action: 'removed', team_id: team.id });
-    emitToTeam(team.id, 'team_update', { action: 'member_removed', removed_id: targetId });
 
-    res.json({ ok: true });
+    // Notify remaining members per-user (the team room may already be gone if
+    // the team dissolved, so emitToTeam isn't reliable in that case).
+    const action = result.dissolved ? 'team_dissolved' : 'member_removed';
+    for (const pid of result.remaining_member_ids || []) {
+      emitToUser(pid, 'team_update', { action, team_id: team.id, removed_id: targetId });
+    }
+
+    res.json({ ok: true, dissolved: result.dissolved });
   } catch (err) {
     console.error('removeMember:', err);
     res.status(500).json({ error: 'Failed to remove member.' });

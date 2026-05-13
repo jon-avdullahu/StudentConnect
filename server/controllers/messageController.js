@@ -98,7 +98,7 @@ exports.getThread = async (req, res) => {
 
 exports.createMessage = async (req, res) => {
   try {
-    const { receiver_id, listing_id, content, as_team: asTeamRaw } = req.body;
+    const { receiver_id, listing_id, content, as_team: asTeamRaw, team_id: teamIdRaw } = req.body;
     const asTeam = asTeamRaw === true || asTeamRaw === 'true';
     if (!receiver_id || !content) {
       return res.status(400).json({ error: 'Receiver ID and content are required' });
@@ -207,13 +207,45 @@ exports.createMessage = async (req, res) => {
       teamIdForMessage = tinfo.id;
     }
 
+    // Landlord replying inside a team thread: the client tells us which team
+    // context to attach so the reply lands in the correct conversation (and
+    // every team member sees it). We verify the receiver actually belongs to
+    // the requested team to prevent spoofing.
+    if (sender.role === 'landlord' && teamIdRaw != null && teamIdRaw !== '') {
+      const tid = parseInt(teamIdRaw, 10);
+      if (Number.isFinite(tid)) {
+        const mem = await pool.query(
+          `SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2`,
+          [tid, receiverId]
+        );
+        if (mem.rowCount > 0) teamIdForMessage = tid;
+      }
+    }
+
     const msg = await MessageModel.createMessage(req.userId, receiverId, listingFk, text, 'text', null, teamIdForMessage);
     const enriched = (await enrichThreadWithTeamLabels([msg]))[0];
 
-    // Real-time: push the new message to the receiver and notify both sides to refresh conversations
-    emitToUser(receiverId, 'new_message', { from: req.userId, message: enriched });
+    // Real-time fan-out:
+    //  - For a team-tagged message every member should see the new bubble pop
+    //    up (not just whoever happens to be addressed on the envelope), so we
+    //    emit to all current team members.
+    //  - For a solo message only the receiver and sender are involved.
+    const recipientIds = new Set([receiverId]);
+    if (teamIdForMessage) {
+      const teamMembers = await pool.query(
+        `SELECT user_id FROM team_members WHERE team_id = $1`,
+        [teamIdForMessage]
+      );
+      for (const row of teamMembers.rows) {
+        recipientIds.add(Number(row.user_id));
+      }
+      recipientIds.delete(req.userId); // don't echo to self
+    }
+    for (const uid of recipientIds) {
+      emitToUser(uid, 'new_message', { from: req.userId, message: enriched });
+      emitToUser(uid, 'conversations_update', {});
+    }
     emitToUser(req.userId, 'conversations_update', {});
-    emitToUser(receiverId, 'conversations_update', {});
 
     res.status(201).json(enriched);
   } catch (err) {

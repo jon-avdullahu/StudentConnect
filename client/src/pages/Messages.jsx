@@ -5,10 +5,6 @@ import {
   fetchConversations,
   fetchMessageThread,
   sendChatMessage,
-  inviteToTeam,
-  acceptTeamInvitation,
-  declineTeamInvitation,
-  notifyTeamUpdated,
   fetchMyProfile,
   archiveConversation,
   unarchiveConversation,
@@ -16,19 +12,6 @@ import {
 import { useLocale } from '../context/LocaleContext';
 import { useTeam } from '../context/TeamContext';
 import { getSocket } from '../services/socket';
-
-function parseMessageMetadata(msg) {
-  const m = msg?.metadata;
-  if (m == null) return null;
-  if (typeof m === 'string') {
-    try {
-      return JSON.parse(m);
-    } catch {
-      return null;
-    }
-  }
-  return m;
-}
 
 function readMe() {
   try {
@@ -115,7 +98,7 @@ export default function Messages() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useLocale();
-  const { team, refresh: refreshTeam, handleLeaveTeam, leaving: leavingTeam, onlineUsers } = useTeam();
+  const { team, onlineUsers } = useTeam();
   const seedPeerName = location.state?.peerName;
 
   const me = readMe();
@@ -129,9 +112,6 @@ export default function Messages() {
   const [loadingList, setLoadingList] = useState(true);
   const [loadingThread, setLoadingThread] = useState(false);
   const [sending, setSending] = useState(false);
-  const [invitingTeam, setInvitingTeam] = useState(false);
-  const [joiningInvitationId, setJoiningInvitationId] = useState(null);
-  const [decliningInvitationId, setDecliningInvitationId] = useState(null);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [inboxTab, setInboxTab] = useState('inbox'); // 'inbox' | 'archived'
@@ -181,6 +161,30 @@ export default function Messages() {
     params.set('listing', listingIdFromThread);
     navigate(`${location.pathname}?${params.toString()}`, { replace: true });
   }, [listingId, listingIdFromThread, userId, location.pathname, location.search, navigate]);
+
+  /**
+   * Persist `?team=<id>` when the student lands here in team mode (`as_team=1`
+   * coming from the listing) but no team thread id is in the URL yet. Without
+   * this, the very first thread fetch would return the solo thread (empty for
+   * a brand-new team conversation) and the user wouldn't see their pre-existing
+   * team correspondence with this landlord.
+   */
+  useEffect(() => {
+    if (!isStudent || !asTeamParam || !team?.id || !userId || teamThreadParam) return;
+    const params = new URLSearchParams(location.search);
+    if (params.get('team') === String(team.id)) return;
+    params.set('team', String(team.id));
+    navigate(`${location.pathname}?${params.toString()}`, { replace: true });
+  }, [
+    isStudent,
+    asTeamParam,
+    team?.id,
+    userId,
+    teamThreadParam,
+    location.pathname,
+    location.search,
+    navigate,
+  ]);
 
   const inferredLandlordTeamId = useMemo(() => {
     if (!isLandlord || !thread.length) return null;
@@ -418,6 +422,13 @@ export default function Messages() {
     sock.emit(typing ? 'typing_start' : 'typing_stop', { toUserId: otherId });
   }, [otherId]);
 
+  /**
+   * Landlord replies need to carry the team context of the conversation they
+   * are viewing — without it, the reply lands in a solo thread that the team
+   * members don't see in their team-tagged conversation cell.
+   */
+  const teamIdForSend = isLandlord && teamThreadParam ? teamThreadParam : undefined;
+
   const handleUseTemplate = useCallback(async (text) => {
     if (!otherId || myId == null || sending) return;
     clearTimeout(typingTimeoutRef.current);
@@ -431,6 +442,7 @@ export default function Messages() {
         listing_id: effectiveListingId || undefined,
         content: text,
         as_team: sendAsTeam,
+        team_id: teamIdForSend,
       });
       const data = await fetchMessageThread(otherId, threadFetchOpts);
       setThread(Array.isArray(data) ? data : []);
@@ -440,7 +452,7 @@ export default function Messages() {
     } finally {
       setSending(false);
     }
-  }, [otherId, myId, sending, emitTyping, threadFetchOpts, loadConversations, effectiveListingId, sendAsTeam]);
+  }, [otherId, myId, sending, emitTyping, threadFetchOpts, loadConversations, effectiveListingId, sendAsTeam, teamIdForSend]);
 
   const handleDraftChange = useCallback((e) => {
     setDraft(e.target.value);
@@ -474,6 +486,7 @@ export default function Messages() {
         listing_id: effectiveListingId || undefined,
         content: text,
         as_team: sendAsTeam,
+        team_id: teamIdForSend,
       });
       setDraft('');
       const data = await fetchMessageThread(otherId, threadFetchOpts);
@@ -483,58 +496,6 @@ export default function Messages() {
       setError(e.message);
     } finally {
       setSending(false);
-    }
-  };
-
-  const handleInviteTeam = async () => {
-    if (!otherId || myId == null) return;
-    setInvitingTeam(true);
-    setError('');
-    try {
-      await inviteToTeam(otherId);
-      notifyTeamUpdated();
-      await refreshTeam();
-      const data = await fetchMessageThread(otherId, threadFetchOpts);
-      setThread(Array.isArray(data) ? data : []);
-      await loadConversations();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setInvitingTeam(false);
-    }
-  };
-
-  const handleJoinTeam = async (invitationId) => {
-    if (!otherId || invitationId == null) return;
-    setJoiningInvitationId(invitationId);
-    setError('');
-    try {
-      await acceptTeamInvitation(invitationId);
-      notifyTeamUpdated();
-      await refreshTeam();
-      const data = await fetchMessageThread(otherId, threadFetchOpts);
-      setThread(Array.isArray(data) ? data : []);
-      await loadConversations();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setJoiningInvitationId(null);
-    }
-  };
-
-  const handleDeclineTeam = async (invitationId) => {
-    if (!otherId || invitationId == null) return;
-    setDecliningInvitationId(invitationId);
-    setError('');
-    try {
-      await declineTeamInvitation(invitationId);
-      const data = await fetchMessageThread(otherId, threadFetchOpts);
-      setThread(Array.isArray(data) ? data : []);
-      await loadConversations();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setDecliningInvitationId(null);
     }
   };
 
@@ -802,12 +763,11 @@ export default function Messages() {
                     }
 
                     if (mt === 'team_invite') {
-                      const meta = parseMessageMetadata(msg);
-                      const invId = meta?.invitation_id;
+                      // Team invitations are now managed exclusively from the
+                      // Teams tab. The chat bubble still shows the invite as
+                      // history but the Join/Decline actions live in /team.
                       const st = msg.invitation_status || 'unknown';
                       const pending = st === 'pending';
-                      const imInvitee = pending && !mine && Number(msg.receiver_id) === Number(myId);
-                      const joining = joiningInvitationId != null && Number(joiningInvitationId) === Number(invId);
 
                       return (
                         <div key={msg.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
@@ -822,35 +782,15 @@ export default function Messages() {
                               <p className="text-xs font-bold text-violet-600/90 mb-1">{msg.sender_name}</p>
                             )}
                             <p className="text-sm font-semibold whitespace-pre-wrap break-words">{msg.content}</p>
-                            {mine && pending && (
-                              <p className={`text-xs mt-2 font-semibold ${mine ? 'text-violet-100' : 'text-violet-700'}`}>
-                                {t('messages.teamInviteWait')}
-                              </p>
-                            )}
-                            {!mine && pending && (
-                              <p className="text-xs mt-2 font-medium text-violet-800">{t('messages.teamInviteAcceptHint')}</p>
-                            )}
-                            {imInvitee && pending && invId != null && (
-                              <div className="mt-3 flex gap-2">
-                                <button
-                                  type="button"
-                                  disabled={joining || decliningInvitationId != null}
-                                  onClick={() => handleJoinTeam(invId)}
-                                  className="flex-1 rounded-xl bg-violet-700 text-white text-sm font-black py-2.5 hover:bg-violet-800 disabled:opacity-50 disabled:pointer-events-none transition-colors"
-                                >
-                                  {joining ? t('messages.joiningTeam') : t('messages.joinTeam')}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={decliningInvitationId != null || joining}
-                                  onClick={() => handleDeclineTeam(invId)}
-                                  className="flex-1 rounded-xl bg-slate-200 text-slate-700 text-sm font-black py-2.5 hover:bg-slate-300 disabled:opacity-50 disabled:pointer-events-none transition-colors"
-                                >
-                                  {decliningInvitationId != null && Number(decliningInvitationId) === Number(invId)
-                                    ? t('team.declining')
-                                    : t('team.decline')}
-                                </button>
-                              </div>
+                            {pending && (
+                              <Link
+                                to="/team"
+                                className={`inline-block text-xs mt-2 font-bold underline ${
+                                  mine ? 'text-violet-100 hover:text-white' : 'text-violet-700 hover:text-violet-900'
+                                }`}
+                              >
+                                Manage in Teams tab
+                              </Link>
                             )}
                             {st === 'accepted' && (
                               <p className={`text-xs mt-2 font-bold ${mine ? 'text-violet-100' : 'text-violet-700'}`}>
@@ -925,28 +865,8 @@ export default function Messages() {
               </div>
 
               <div className="shrink-0 border-t border-slate-100">
-                {isStudentDm && (
-                  <div className="px-4 pt-3 flex flex-col gap-2">
-                    <button
-                      type="button"
-                      disabled={invitingTeam || !otherId || Boolean(team?.maxed)}
-                      onClick={handleInviteTeam}
-                      className="w-full sm:w-auto px-4 py-2.5 rounded-xl border-2 border-violet-200 bg-violet-50 text-violet-900 text-sm font-black hover:bg-violet-100 disabled:opacity-50 disabled:pointer-events-none transition-colors"
-                    >
-                      {invitingTeam ? t('messages.invitingTeam') : t('messages.inviteToTeam')}
-                    </button>
-                    {team && (
-                      <button
-                        type="button"
-                        disabled={leavingTeam}
-                        onClick={handleLeaveTeam}
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl border-2 border-red-200 bg-red-50 text-red-700 text-sm font-black hover:bg-red-100 disabled:opacity-50 disabled:pointer-events-none transition-colors"
-                      >
-                        {leavingTeam ? 'Leaving…' : '🚪 Leave Team'}
-                      </button>
-                    )}
-                  </div>
-                )}
+                {/* Team management (invite / leave / accept / decline) lives in
+                    the Teams tab — Messages is strictly for messaging now. */}
                 {isStudentDm && (
                   <div className="px-4 pt-3 pb-1">
                     <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1 -mx-1 px-1">
