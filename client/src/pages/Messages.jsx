@@ -799,7 +799,7 @@ export default function Messages() {
                               <div className="mt-3 flex gap-2">
                                 <button
                                   type="button"
-                                  disabled={joining || decliningInvitationId != null || Boolean(team?.full)}
+                                  disabled={joining || decliningInvitationId != null}
                                   onClick={() => handleJoinTeam(invId)}
                                   className="flex-1 rounded-xl bg-violet-700 text-white text-sm font-black py-2.5 hover:bg-violet-800 disabled:opacity-50 disabled:pointer-events-none transition-colors"
                                 >
@@ -894,24 +894,21 @@ export default function Messages() {
                   <div className="px-4 pt-3 flex flex-col gap-2">
                     <button
                       type="button"
-                      disabled={invitingTeam || Boolean(team?.full) || !otherId}
+                      disabled={invitingTeam || !otherId}
                       onClick={handleInviteTeam}
                       className="w-full sm:w-auto px-4 py-2.5 rounded-xl border-2 border-violet-200 bg-violet-50 text-violet-900 text-sm font-black hover:bg-violet-100 disabled:opacity-50 disabled:pointer-events-none transition-colors"
                     >
                       {invitingTeam ? t('messages.invitingTeam') : t('messages.inviteToTeam')}
                     </button>
-                    {team?.full && (
-                      <>
-                        <p className="text-xs font-semibold text-slate-500">{t('nav.teamFullHint')}</p>
-                        <button
-                          type="button"
-                          disabled={leavingTeam}
-                          onClick={handleLeaveTeam}
-                          className="w-full sm:w-auto px-4 py-2.5 rounded-xl border-2 border-red-200 bg-red-50 text-red-700 text-sm font-black hover:bg-red-100 disabled:opacity-50 disabled:pointer-events-none transition-colors"
-                        >
-                          {leavingTeam ? 'Leaving…' : '🚪 Leave Team'}
-                        </button>
-                      </>
+                    {team && (
+                      <button
+                        type="button"
+                        disabled={leavingTeam}
+                        onClick={handleLeaveTeam}
+                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl border-2 border-red-200 bg-red-50 text-red-700 text-sm font-black hover:bg-red-100 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+                      >
+                        {leavingTeam ? 'Leaving…' : '🚪 Leave Team'}
+                      </button>
                     )}
                   </div>
                 )}
