@@ -39,6 +39,10 @@ function buildSslConfig(parsed) {
 const parsed = connectionString ? parsePgUrl(connectionString) : null;
 const ssl = buildSslConfig(parsed);
 
+console.log('[db] Connecting to host:', parsed?.host || '(no host — DATABASE_URL missing or unparseable)');
+console.log('[db] Database         :', parsed?.database || '(unknown)');
+console.log('[db] SSL enabled      :', !!ssl);
+
 const pool = new Pool(
   parsed
     ? {
