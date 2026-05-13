@@ -33,7 +33,39 @@ class MessageModel {
     return r.rows[0]?.team_id ?? null;
   }
 
-  static async getRecentConversationsForLandlord(landlordId) {
+  static async archiveConversation(userId, otherUserId, teamId = 0) {
+    await pool.query(
+      `INSERT INTO archived_conversations (user_id, other_user_id, team_id)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, other_user_id, team_id) DO NOTHING`,
+      [userId, otherUserId, teamId]
+    );
+  }
+
+  static async unarchiveConversation(userId, otherUserId, teamId = 0) {
+    await pool.query(
+      `DELETE FROM archived_conversations WHERE user_id = $1 AND other_user_id = $2 AND team_id = $3`,
+      [userId, otherUserId, teamId]
+    );
+  }
+
+  static async isArchived(userId, otherUserId, teamId = 0) {
+    const r = await pool.query(
+      `SELECT 1 FROM archived_conversations WHERE user_id = $1 AND other_user_id = $2 AND team_id = $3`,
+      [userId, otherUserId, teamId]
+    );
+    return r.rowCount > 0;
+  }
+
+  static async getArchivedKeys(userId) {
+    const r = await pool.query(
+      `SELECT other_user_id, team_id FROM archived_conversations WHERE user_id = $1`,
+      [userId]
+    );
+    return r.rows;
+  }
+
+  static async getRecentConversationsForLandlord(landlordId, { archived = false } = {}) {
     const teamRows = await pool.query(
       `SELECT DISTINCT team_id FROM messages WHERE receiver_id = $1 AND team_id IS NOT NULL`,
       [landlordId]
@@ -106,18 +138,28 @@ class MessageModel {
       .filter((r) => !coveredStudentIds.has(Number(r.other_user_id)))
       .map((r) => ({ ...r, thread_team_id: null }));
 
+    const archivedKeys = await MessageModel.getArchivedKeys(landlordId);
+    const archivedSet = new Set(archivedKeys.map((k) => `${k.other_user_id}:${k.team_id}`));
+
     const combined = [...teamConvoRows, ...directRows];
     combined.sort((a, b) => new Date(b.last_message_time) - new Date(a.last_message_time));
-    return combined;
+
+    return combined
+      .map((c) => {
+        const teamKey = c.thread_team_id != null ? c.thread_team_id : 0;
+        const isArc = archivedSet.has(`${c.other_user_id}:${teamKey}`);
+        return { ...c, is_archived: isArc };
+      })
+      .filter((c) => (archived ? c.is_archived : !c.is_archived));
   }
 
-  static async getRecentConversations(userId) {
+  static async getRecentConversations(userId, { archived = false } = {}) {
     const roleRes = await pool.query(
       `SELECT LOWER(TRIM(role)) AS role FROM users WHERE id = $1`,
       [userId]
     );
     if (roleRes.rows[0]?.role === 'landlord') {
-      return MessageModel.getRecentConversationsForLandlord(userId);
+      return MessageModel.getRecentConversationsForLandlord(userId, { archived });
     }
 
     const query = `
@@ -188,9 +230,17 @@ class MessageModel {
       }
     }
 
-    return [...byPeer.values()].sort(
-      (a, b) => new Date(b.last_message_time) - new Date(a.last_message_time)
-    );
+    const archivedKeys = await MessageModel.getArchivedKeys(userId);
+    const archivedSet = new Set(archivedKeys.map((k) => `${k.other_user_id}:${k.team_id}`));
+
+    return [...byPeer.values()]
+      .sort((a, b) => new Date(b.last_message_time) - new Date(a.last_message_time))
+      .map((c) => {
+        const teamKey = c.thread_team_id != null ? c.thread_team_id : 0;
+        const isArc = archivedSet.has(`${c.other_user_id}:${teamKey}`);
+        return { ...c, is_archived: isArc };
+      })
+      .filter((c) => (archived ? c.is_archived : !c.is_archived));
   }
 
   static async getThread(userId, chatUserId, opts = {}) {

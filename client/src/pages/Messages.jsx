@@ -10,6 +10,8 @@ import {
   declineTeamInvitation,
   notifyTeamUpdated,
   fetchMyProfile,
+  archiveConversation,
+  unarchiveConversation,
 } from '../api';
 import { useLocale } from '../context/LocaleContext';
 import { useTeam } from '../context/TeamContext';
@@ -82,6 +84,20 @@ const STUDENT_DM_TEMPLATES = [
   { id: 'thanks',   text: 'Thanks for reaching out!' },
 ];
 
+// Landlord → Student: direct chips + fill-in templates (no free text)
+const LANDLORD_REPLY_TEMPLATES = [
+  // Direct send
+  { id: 'available',  text: 'The property is still available.' },
+  { id: 'taken',      text: 'Sorry, the property has been rented.' },
+  { id: 'thanks',     text: 'Thank you for your interest!' },
+  { id: 'getback',    text: "I'll get back to you shortly." },
+  { id: 'docs',       text: 'Please prepare proof of income and ID for the viewing.' },
+  // Fill-in
+  { id: 'viewing',  prefix: 'Viewing is available on ', slot: 'date',   suffix: '.',           inputType: 'date',   placeholder: 'Pick a date' },
+  { id: 'deposit',  prefix: 'The deposit is €',         slot: 'number', suffix: '.',           inputType: 'number', placeholder: 'e.g. 1000' },
+  { id: 'landlord_note', prefix: 'Please note: ',       slot: 'text',   suffix: '',            inputType: 'text',   placeholder: 'Add a note…' },
+];
+
 // Student → Landlord: fill-in templates (slot = label for the input the student completes)
 const LANDLORD_MSG_TEMPLATES = [
   { id: 'viewdate',  prefix: "I'd like to schedule a viewing on ", slot: 'date', suffix: '.', inputType: 'date',    placeholder: 'Pick a date' },
@@ -117,6 +133,8 @@ export default function Messages() {
   const [decliningInvitationId, setDecliningInvitationId] = useState(null);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
+  const [inboxTab, setInboxTab] = useState('inbox'); // 'inbox' | 'archived'
+  const [archiving, setArchiving] = useState(false);
   const bottomRef = useRef(null);
   const [isPeerTyping, setIsPeerTyping] = useState(false);
   const typingTimeoutRef = useRef(null);
@@ -185,14 +203,14 @@ export default function Messages() {
     if (myId == null) return;
     setLoadingList(true);
     try {
-      const data = await fetchConversations();
+      const data = await fetchConversations({ archived: inboxTab === 'archived' });
       setConversations(Array.isArray(data) ? data : []);
     } catch {
       setConversations([]);
     } finally {
       setLoadingList(false);
     }
-  }, [myId]);
+  }, [myId, inboxTab]);
 
   useEffect(() => {
     if (myId == null) {
@@ -201,7 +219,7 @@ export default function Messages() {
       return;
     }
     loadConversations();
-  }, [myId, navigate, loadConversations, location.pathname, location.search]);
+  }, [myId, navigate, loadConversations, location.pathname, location.search, inboxTab]);
 
   // Fetch landlord's own phone number so they can share it via quick chip
   useEffect(() => {
@@ -506,6 +524,25 @@ export default function Messages() {
     }
   };
 
+  const handleArchiveToggle = useCallback(async (targetOtherId, threadTeamId, currentlyArchived) => {
+    if (archiving) return;
+    setArchiving(true);
+    try {
+      const tid = threadTeamId != null ? Number(threadTeamId) : null;
+      if (currentlyArchived) {
+        await unarchiveConversation(targetOtherId, tid);
+      } else {
+        await archiveConversation(targetOtherId, tid);
+        if (Number(targetOtherId) === Number(otherId)) navigate('/messages');
+      }
+      await loadConversations();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setArchiving(false);
+    }
+  }, [archiving, otherId, navigate, loadConversations]);
+
   if (myId == null) return null;
 
   const showThread = Boolean(userId && Number.isFinite(otherId));
@@ -529,9 +566,24 @@ export default function Messages() {
       >
         <div className={`${showThread ? 'md:col-span-2' : ''} ${showThread ? 'hidden md:block' : ''}`}>
           <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/80">
-              <h2 className="text-sm font-bold text-slate-500 uppercase tracking-wider">{t('messages.conversations')}</h2>
+            {/* Inbox / Archived tabs */}
+            <div className="flex border-b border-slate-100">
+              {[['inbox', t('messages.conversations')], ['archived', 'Archived']].map(([tab, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => { setInboxTab(tab); navigate('/messages'); }}
+                  className={`flex-1 py-3 text-xs font-bold uppercase tracking-wider transition-colors ${
+                    inboxTab === tab
+                      ? 'text-blue-600 border-b-2 border-blue-600 bg-white'
+                      : 'text-slate-400 hover:text-slate-600 bg-slate-50/80'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
+
             {loadingList ? (
               <div className="p-6 space-y-3 animate-pulse">
                 {[1, 2, 3].map((i) => (
@@ -539,7 +591,9 @@ export default function Messages() {
                 ))}
               </div>
             ) : conversations.length === 0 ? (
-              <p className="p-6 text-slate-500 font-medium text-sm">{t('messages.emptyList')}</p>
+              <p className="p-6 text-slate-500 font-medium text-sm">
+                {inboxTab === 'archived' ? 'No archived conversations.' : t('messages.emptyList')}
+              </p>
             ) : (
               <ul className="divide-y divide-slate-100 max-h-[70vh] overflow-y-auto">
                 {conversations.map((c) => {
@@ -556,10 +610,10 @@ export default function Messages() {
                       ? `/messages/${c.other_user_id}?team=${c.thread_team_id}`
                       : `/messages/${c.other_user_id}`;
                   return (
-                    <li key={convKey}>
+                    <li key={convKey} className="group relative">
                       <Link
                         to={toPath}
-                        className={`flex flex-col gap-0.5 px-4 py-3 transition-colors ${
+                        className={`flex flex-col gap-0.5 px-4 py-3 pr-10 transition-colors ${
                           active ? 'bg-blue-50/80' : 'hover:bg-slate-50'
                         }`}
                       >
@@ -585,6 +639,24 @@ export default function Messages() {
                           {c.last_message_content}
                         </p>
                       </Link>
+                      {/* Archive / Unarchive button — appears on hover */}
+                      <button
+                        type="button"
+                        title={c.is_archived ? 'Move to Inbox' : 'Archive'}
+                        disabled={archiving}
+                        onClick={() => handleArchiveToggle(c.other_user_id, c.thread_team_id, c.is_archived)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 disabled:pointer-events-none"
+                      >
+                        {c.is_archived ? (
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                          </svg>
+                        ) : (
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
+                          </svg>
+                        )}
+                      </button>
                     </li>
                   );
                 })}
@@ -614,12 +686,30 @@ export default function Messages() {
                     )}
                     <h2 className="text-lg font-black text-slate-900 truncate">{peerName}</h2>
                   </div>
-                  <Link
-                    to="/messages"
-                    className="hidden md:inline text-sm font-bold text-slate-400 hover:text-slate-600 shrink-0"
-                  >
-                    {t('messages.closeThread')}
-                  </Link>
+                  <div className="hidden md:flex items-center gap-2 shrink-0">
+                    {activeConvo && (
+                      <button
+                        type="button"
+                        title={activeConvo.is_archived ? 'Move to Inbox' : 'Archive conversation'}
+                        disabled={archiving}
+                        onClick={() => handleArchiveToggle(otherId, activeConvo.thread_team_id, activeConvo.is_archived)}
+                        className="flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-slate-600 px-2 py-1.5 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-50"
+                      >
+                        {activeConvo.is_archived ? (
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
+                        ) : (
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" /></svg>
+                        )}
+                        {activeConvo.is_archived ? 'Unarchive' : 'Archive'}
+                      </button>
+                    )}
+                    <Link
+                      to="/messages"
+                      className="text-sm font-bold text-slate-400 hover:text-slate-600"
+                    >
+                      {t('messages.closeThread')}
+                    </Link>
+                  </div>
                 </div>
                 {isPeerTyping && (
                   <p className="text-xs font-semibold text-slate-400 italic">{peerName} is typing…</p>
@@ -838,27 +928,88 @@ export default function Messages() {
                     </div>
                   </div>
                 )}
-                {/* Landlord phone quick-share chip */}
+                {/* Landlord templates + phone chip */}
                 {isLandlord && (
                   <div className="px-4 pt-3 pb-1">
-                    {myPhone ? (
-                      <button
-                        type="button"
-                        disabled={sending}
-                        onClick={() => handleUseTemplate(`My phone number: ${myPhone}`)}
-                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 hover:border-emerald-400 disabled:opacity-40 disabled:pointer-events-none transition-colors shadow-sm"
-                      >
-                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-                        </svg>
-                        Share my number ({myPhone})
-                      </button>
-                    ) : (
-                      <p className="text-xs text-slate-400 font-medium">
-                        Add your phone number in{' '}
-                        <a href="/profile" className="text-blue-500 hover:underline font-semibold">Profile Settings</a>
-                        {' '}to share it with students.
-                      </p>
+                    <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1 -mx-1 px-1">
+                      {/* Phone quick-share chip */}
+                      {myPhone ? (
+                        <button
+                          type="button"
+                          disabled={sending}
+                          onClick={() => handleUseTemplate(`My phone number: ${myPhone}`)}
+                          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 hover:border-emerald-400 disabled:opacity-40 disabled:pointer-events-none transition-colors shadow-sm whitespace-nowrap"
+                        >
+                          <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                          </svg>
+                          Share my number ({myPhone})
+                        </button>
+                      ) : (
+                        <a
+                          href="/settings"
+                          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-dashed border-slate-300 text-slate-400 text-xs font-semibold hover:text-blue-600 hover:border-blue-300 transition-colors whitespace-nowrap"
+                        >
+                          + Add phone number
+                        </a>
+                      )}
+                      {/* Direct-send reply chips */}
+                      {LANDLORD_REPLY_TEMPLATES.filter((t) => !t.slot).map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          disabled={sending}
+                          onClick={() => handleUseTemplate(tpl.text)}
+                          className="shrink-0 px-3 py-1.5 rounded-full border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shadow-sm"
+                        >
+                          {tpl.text}
+                        </button>
+                      ))}
+                      {/* Fill-in chips */}
+                      {LANDLORD_REPLY_TEMPLATES.filter((t) => t.slot).map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          disabled={sending}
+                          onClick={() => setActiveFillIn(activeFillIn?.template.id === tpl.id ? null : { template: tpl, value: '' })}
+                          className={`shrink-0 px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors whitespace-nowrap shadow-sm disabled:opacity-40 disabled:pointer-events-none ${
+                            activeFillIn?.template.id === tpl.id
+                              ? 'border-blue-400 bg-blue-50 text-blue-700'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50'
+                          }`}
+                        >
+                          {tpl.prefix.trim()}{tpl.slot === 'date' ? ' 📅' : tpl.slot === 'number' ? ' #' : ' …'}
+                        </button>
+                      ))}
+                    </div>
+                    {/* Fill-in input row (shared activeFillIn state) */}
+                    {activeFillIn && (
+                      <div className="mt-2 flex items-center gap-2">
+                        <span className="text-xs font-semibold text-slate-500 shrink-0">{activeFillIn.template.prefix}</span>
+                        <input
+                          autoFocus
+                          type={activeFillIn.template.inputType}
+                          placeholder={activeFillIn.template.placeholder}
+                          value={activeFillIn.value}
+                          onChange={(e) => setActiveFillIn({ ...activeFillIn, value: e.target.value })}
+                          className="flex-1 min-w-0 bg-white border border-blue-300 rounded-xl px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                        />
+                        {activeFillIn.template.suffix && (
+                          <span className="text-xs font-semibold text-slate-500 shrink-0">{activeFillIn.template.suffix}</span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={!activeFillIn.value.trim() || sending}
+                          onClick={() => {
+                            const text = `${activeFillIn.template.prefix}${activeFillIn.value.trim()}${activeFillIn.template.suffix}`;
+                            handleUseTemplate(text);
+                            setActiveFillIn(null);
+                          }}
+                          className="shrink-0 px-3 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                        >
+                          Send
+                        </button>
+                      </div>
                     )}
                   </div>
                 )}
@@ -914,13 +1065,13 @@ export default function Messages() {
                   </div>
                 )}
 
-                {(isStudentDm || isStudentLandlordThread) ? (
-                  /* Student conversations: no free-text — chips/templates only */
+                {(isStudentDm || isStudentLandlordThread || isLandlord) ? (
+                  /* All users: no free-text — templates/chips only */
                   <div className="px-4 py-4">
                     <p className="text-xs text-slate-400 font-medium text-center">
                       {isStudentDm
                         ? 'Use the quick replies above to start the conversation.'
-                        : 'Select a message template above to contact the landlord.'}
+                        : 'Select a message template above to send a reply.'}
                     </p>
                   </div>
                 ) : (

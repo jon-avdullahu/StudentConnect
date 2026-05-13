@@ -61,8 +61,27 @@ export function getAuthHeaders(extra = {}) {
   return headers;
 }
 
-export async function fetchConversations() {
-  const res = await fetch(`${API_BASE}/api/messages`, { headers: getAuthHeaders() });
+export async function fetchConversations({ archived = false } = {}) {
+  const qs = archived ? '?archived=true' : '';
+  const res = await fetch(`${API_BASE}/api/messages${qs}`, { headers: getAuthHeaders() });
+  return parseJsonResponse(res);
+}
+
+export async function archiveConversation(otherUserId, teamId = null) {
+  const res = await fetch(`${API_BASE}/api/messages/archive`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ other_user_id: otherUserId, team_id: teamId }),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function unarchiveConversation(otherUserId, teamId = null) {
+  const res = await fetch(`${API_BASE}/api/messages/archive`, {
+    method: 'DELETE',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ other_user_id: otherUserId, team_id: teamId }),
+  });
   return parseJsonResponse(res);
 }
 

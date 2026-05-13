@@ -5,6 +5,7 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import CreateListing from './pages/CreateListing';
 import ListingDetail from './pages/ListingDetail';
+import EditListing from './pages/EditListing';
 import Messages from './pages/Messages';
 import ProfileSettings from './pages/ProfileSettings';
 import FindRoommates from './pages/FindRoommates';
@@ -28,6 +29,7 @@ function App() {
             <Route path="/register" element={<Register />} />
             <Route path="/create" element={<CreateListing />} />
             <Route path="/listing/:id" element={<ListingDetail />} />
+            <Route path="/listing/:id/edit" element={<EditListing />} />
             <Route path="/messages" element={<Messages />} />
             <Route path="/messages/:userId" element={<Messages />} />
             <Route path="/settings" element={<ProfileSettings />} />
