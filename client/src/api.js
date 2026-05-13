@@ -61,6 +61,11 @@ export function getAuthHeaders(extra = {}) {
   return headers;
 }
 
+export async function fetchMyListings() {
+  const res = await fetch(`${API_BASE}/api/listings/mine`, { headers: getAuthHeaders() });
+  return parseJsonResponse(res);
+}
+
 export async function fetchConversations({ archived = false } = {}) {
   const qs = archived ? '?archived=true' : '';
   const res = await fetch(`${API_BASE}/api/messages${qs}`, { headers: getAuthHeaders() });

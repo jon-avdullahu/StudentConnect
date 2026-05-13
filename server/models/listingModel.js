@@ -30,6 +30,21 @@ class ListingModel {
     return result.rows;
   }
 
+  static async getAllForOwner(ownerId) {
+    const result = await pool.query(
+      `SELECT l.*, u.full_name AS owner_full_name,
+        COALESCE(json_agg(p.url) FILTER (WHERE p.url IS NOT NULL), '[]') as photos
+       FROM listings l
+       LEFT JOIN users u ON u.id = l.owner_id
+       LEFT JOIN photos p ON l.id = p.listing_id
+       WHERE l.owner_id = $1
+       GROUP BY l.id, u.full_name
+       ORDER BY l.created_at DESC`,
+      [ownerId]
+    );
+    return result.rows;
+  }
+
   static async getById(id) {
     const result = await pool.query(
       `SELECT l.*, u.full_name AS owner_full_name,
