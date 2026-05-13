@@ -15,6 +15,18 @@ import {
   cancelTeamInvitation,
 } from '../api';
 
+// Quick-reply chips for the team group chat
+const TEAM_CHAT_TEMPLATES = [
+  { id: 'found',    text: 'I found a listing we should check out!' },
+  { id: 'viewing',  text: 'Can we schedule a viewing together?' },
+  { id: 'budget',   text: "What's everyone's budget?" },
+  { id: 'free',     text: 'When is everyone free this week?' },
+  { id: 'agree',    text: 'Sounds good to me!' },
+  { id: 'discuss',  text: "Let's discuss this listing." },
+  { id: 'check',    text: "I'll check it out and let you know." },
+  { id: 'apply',    text: "I think we should apply for this one." },
+];
+
 function readMe() {
   try {
     const raw = localStorage.getItem('user');
@@ -187,6 +199,19 @@ export default function Team() {
     try {
       await sendTeamMessage(draft.trim());
       setDraft('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleQuickReply = async (text) => {
+    if (sending) return;
+    setSending(true);
+    setError('');
+    try {
+      await sendTeamMessage(text);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -565,8 +590,23 @@ export default function Team() {
             <div ref={bottomRef} />
           </div>
 
+          {/* Quick-reply chips */}
+          <div className="px-4 pt-3 pb-1 border-t border-slate-100 flex flex-wrap gap-2">
+            {TEAM_CHAT_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                disabled={sending}
+                onClick={() => handleQuickReply(tpl.text)}
+                className="px-3 py-1.5 text-xs font-semibold rounded-full border border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100 hover:border-violet-300 disabled:opacity-50 disabled:pointer-events-none transition-colors"
+              >
+                {tpl.text}
+              </button>
+            ))}
+          </div>
+
           {/* Compose */}
-          <form onSubmit={handleSend} className="px-4 py-3 border-t border-slate-100 flex gap-2 items-end">
+          <form onSubmit={handleSend} className="px-4 pt-2 pb-3 flex gap-2 items-end">
             <textarea
               rows={1}
               value={draft}
