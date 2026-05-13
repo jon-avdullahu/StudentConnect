@@ -118,6 +118,11 @@ const initDb = async () => {
         EXCEPTION
           WHEN duplicate_column THEN NULL;
         END;
+        BEGIN
+          ALTER TABLE users ADD COLUMN phone VARCHAR(32);
+        EXCEPTION
+          WHEN duplicate_column THEN NULL;
+        END;
       END $$;
 
       CREATE TABLE IF NOT EXISTS listings (

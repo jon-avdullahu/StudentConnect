@@ -9,6 +9,7 @@ import {
   acceptTeamInvitation,
   declineTeamInvitation,
   notifyTeamUpdated,
+  fetchMyProfile,
 } from '../api';
 import { useLocale } from '../context/LocaleContext';
 import { useTeam } from '../context/TeamContext';
@@ -69,6 +70,17 @@ function pickListingIdFromThread(thread, landlordId) {
   return best;
 }
 
+const STUDENT_DM_TEMPLATES = [
+  { id: 'looking',  text: 'Are you still looking for a roommate?' },
+  { id: 'invite',   text: 'Sounds good — invite me to your team!' },
+  { id: 'interest', text: "I'm interested, tell me more." },
+  { id: 'budget',   text: "What's your budget?" },
+  { id: 'area',     text: 'What area are you looking in?' },
+  { id: 'call',     text: 'Want to hop on a quick call?' },
+  { id: 'match',    text: "I think we'd be a good match!" },
+  { id: 'thanks',   text: 'Thanks for reaching out!' },
+];
+
 export default function Messages() {
   const { userId } = useParams();
   const [searchParams] = useSearchParams();
@@ -102,6 +114,7 @@ export default function Messages() {
   const [isPeerTyping, setIsPeerTyping] = useState(false);
   const typingTimeoutRef = useRef(null);
   const isTypingRef = useRef(false);
+  const [myPhone, setMyPhone] = useState(null);
 
   const isStudent = String(me?.role || '')
     .toLowerCase()
@@ -109,6 +122,7 @@ export default function Messages() {
   const isLandlord = String(me?.role || '')
     .toLowerCase()
     .trim() === 'landlord';
+
 
   const threadFetchOpts = useMemo(
     () => (teamThreadParam ? { teamId: teamThreadParam } : {}),
@@ -179,6 +193,12 @@ export default function Messages() {
     }
     loadConversations();
   }, [myId, navigate, loadConversations, location.pathname, location.search]);
+
+  // Fetch landlord's own phone number so they can share it via quick chip
+  useEffect(() => {
+    if (!isLandlord) return;
+    fetchMyProfile().then((p) => setMyPhone(p?.phone || null)).catch(() => {});
+  }, [isLandlord]);
 
   useEffect(() => {
     if (myId == null || !otherId || !Number.isFinite(otherId)) {
@@ -375,6 +395,25 @@ export default function Messages() {
     if (!sock?.connected) return;
     sock.emit(typing ? 'typing_start' : 'typing_stop', { toUserId: otherId });
   }, [otherId]);
+
+  const handleUseTemplate = useCallback(async (text) => {
+    if (!otherId || myId == null || sending) return;
+    clearTimeout(typingTimeoutRef.current);
+    isTypingRef.current = false;
+    emitTyping(false);
+    setSending(true);
+    setError('');
+    try {
+      await sendChatMessage({ receiver_id: otherId, content: text });
+      const data = await fetchMessageThread(otherId, threadFetchOpts);
+      setThread(Array.isArray(data) ? data : []);
+      await loadConversations();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSending(false);
+    }
+  }, [otherId, myId, sending, emitTyping, threadFetchOpts, loadConversations]);
 
   const handleDraftChange = useCallback((e) => {
     setDraft(e.target.value);
@@ -818,30 +857,81 @@ export default function Messages() {
                     </div>
                   </div>
                 )}
-                <form onSubmit={handleSend} className="p-4 flex gap-2">
-                <textarea
-                  value={draft}
-                  onChange={handleDraftChange}
-                  onBlur={() => {
-                    if (isTypingRef.current) {
-                      isTypingRef.current = false;
-                      clearTimeout(typingTimeoutRef.current);
-                      emitTyping(false);
-                    }
-                  }}
-                  placeholder={t('messages.placeholder')}
-                  rows={2}
-                  className="flex-1 resize-none bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                  disabled={sending}
-                />
-                <button
-                  type="submit"
-                  disabled={sending || !draft.trim()}
-                  className="self-end px-5 py-3 rounded-xl bg-blue-600 text-white text-sm font-bold shadow-md shadow-blue-500/25 hover:bg-blue-700 disabled:opacity-50 disabled:pointer-events-none transition-all"
-                >
-                  {sending ? t('messages.sending') : t('messages.send')}
-                </button>
-              </form>
+                {isStudentDm && (
+                  <div className="px-4 pt-3 pb-1">
+                    <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1 -mx-1 px-1">
+                      {STUDENT_DM_TEMPLATES.map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          disabled={sending}
+                          onClick={() => handleUseTemplate(tpl.text)}
+                          className="shrink-0 px-3 py-1.5 rounded-full border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shadow-sm"
+                        >
+                          {tpl.text}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {/* Landlord phone quick-share chip */}
+                {isLandlord && (
+                  <div className="px-4 pt-3 pb-1">
+                    {myPhone ? (
+                      <button
+                        type="button"
+                        disabled={sending}
+                        onClick={() => handleUseTemplate(`My phone number: ${myPhone}`)}
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 hover:border-emerald-400 disabled:opacity-40 disabled:pointer-events-none transition-colors shadow-sm"
+                      >
+                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                        </svg>
+                        Share my number ({myPhone})
+                      </button>
+                    ) : (
+                      <p className="text-xs text-slate-400 font-medium">
+                        Add your phone number in{' '}
+                        <a href="/profile" className="text-blue-500 hover:underline font-semibold">Profile Settings</a>
+                        {' '}to share it with students.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {isStudentDm ? (
+                  /* Student-to-student: no free-text input — chips only */
+                  <div className="px-4 py-4">
+                    <p className="text-xs text-slate-400 font-medium text-center">
+                      Use the quick replies above to start the conversation.
+                    </p>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSend} className="p-4 flex gap-2">
+                    <textarea
+                      value={draft}
+                      onChange={handleDraftChange}
+                      onBlur={() => {
+                        if (isTypingRef.current) {
+                          isTypingRef.current = false;
+                          clearTimeout(typingTimeoutRef.current);
+                          emitTyping(false);
+                        }
+                      }}
+                      placeholder={t('messages.placeholder')}
+                      rows={2}
+                      className="flex-1 resize-none bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                      disabled={sending}
+                    />
+                    <button
+                      type="submit"
+                      disabled={sending || !draft.trim()}
+                      className="self-end px-5 py-3 rounded-xl bg-blue-600 text-white text-sm font-bold shadow-md shadow-blue-500/25 hover:bg-blue-700 disabled:opacity-50 disabled:pointer-events-none transition-all"
+                    >
+                      {sending ? t('messages.sending') : t('messages.send')}
+                    </button>
+                  </form>
+                )}
               </div>
             </div>
           </>
