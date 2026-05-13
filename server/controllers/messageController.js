@@ -141,9 +141,17 @@ exports.createMessage = async (req, res) => {
           return res.status(400).json({ error: 'You can only contact the owner of that listing.' });
         }
 
+        // Leader check: if the student is in a team, only the leader can message landlords
+        const tinfo = await TeamModel.getMyTeamPayload(req.userId);
+        if (tinfo && tinfo.leader_id !== req.userId) {
+          return res.status(403).json({
+            error: 'Only the team leader can send messages to landlords. You can view this conversation.',
+            leaderRestricted: true,
+          });
+        }
+
         // Occupancy check: team size must not exceed the listing's max_occupants
         if (listing.max_occupants != null) {
-          const tinfo = await TeamModel.getMyTeamPayload(req.userId);
           const teamSize = tinfo?.member_count ?? 1; // solo = 1
           if (teamSize > listing.max_occupants) {
             return res.status(403).json({
