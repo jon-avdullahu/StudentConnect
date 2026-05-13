@@ -219,6 +219,14 @@ const initDb = async () => {
         END;
       END $$;
 
+      CREATE TABLE IF NOT EXISTS archived_conversations (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        other_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        team_id INTEGER NOT NULL DEFAULT 0,
+        archived_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, other_user_id, team_id)
+      );
+
       CREATE TABLE IF NOT EXISTS reports (
         id SERIAL PRIMARY KEY,
         reporter_id INTEGER REFERENCES users(id) ON DELETE CASCADE,

@@ -56,7 +56,8 @@ async function enrichThreadWithTeamLabels(rows) {
 
 exports.getRecentConversations = async (req, res) => {
   try {
-    const conversations = await MessageModel.getRecentConversations(req.userId);
+    const archived = req.query.archived === 'true';
+    const conversations = await MessageModel.getRecentConversations(req.userId, { archived });
     res.json(conversations);
   } catch (err) {
     console.error('Error fetching conversations:', err);
@@ -210,5 +211,31 @@ exports.createMessage = async (req, res) => {
   } catch (err) {
     console.error('Error sending message:', err);
     res.status(500).json({ error: 'Failed to send message' });
+  }
+};
+
+exports.archiveConversation = async (req, res) => {
+  try {
+    const otherUserId = parseInt(req.body.other_user_id, 10);
+    if (!Number.isFinite(otherUserId)) return res.status(400).json({ error: 'Invalid other_user_id.' });
+    const teamId = req.body.team_id != null ? parseInt(req.body.team_id, 10) : 0;
+    await MessageModel.archiveConversation(req.userId, otherUserId, Number.isFinite(teamId) ? teamId : 0);
+    res.json({ archived: true });
+  } catch (err) {
+    console.error('archiveConversation error:', err);
+    res.status(500).json({ error: 'Failed to archive conversation.' });
+  }
+};
+
+exports.unarchiveConversation = async (req, res) => {
+  try {
+    const otherUserId = parseInt(req.body.other_user_id, 10);
+    if (!Number.isFinite(otherUserId)) return res.status(400).json({ error: 'Invalid other_user_id.' });
+    const teamId = req.body.team_id != null ? parseInt(req.body.team_id, 10) : 0;
+    await MessageModel.unarchiveConversation(req.userId, otherUserId, Number.isFinite(teamId) ? teamId : 0);
+    res.json({ archived: false });
+  } catch (err) {
+    console.error('unarchiveConversation error:', err);
+    res.status(500).json({ error: 'Failed to unarchive conversation.' });
   }
 };

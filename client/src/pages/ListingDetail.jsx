@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { apiUrl, assetUrl, parseJsonResponse } from '../api';
 import { useLocale } from '../context/LocaleContext';
 import { useTeam } from '../context/TeamContext';
@@ -21,12 +21,15 @@ export default function ListingDetail() {
   const { id } = useParams();
   const { t } = useLocale();
   const { team } = useTeam();
+  const navigate = useNavigate();
   const [me, setMe] = useState(() => readStoredUser());
   const [listing, setListing] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activePhoto, setActivePhoto] = useState(0);
   const [showReport, setShowReport] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   useEffect(() => {
     setMe(readStoredUser());
@@ -103,6 +106,25 @@ export default function ListingDetail() {
   const isStudent = me?.role === 'student';
   const canMessage = Boolean(me && isStudent && !isOwner && ownerId != null);
 
+  const handleDelete = async () => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(apiUrl(`/api/listings/${id}`), {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      await parseJsonResponse(res);
+      navigate('/');
+    } catch (e) {
+      setError(e.message || 'Failed to delete listing.');
+      setShowDeleteConfirm(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   // Occupancy check
   const teamSize = team ? (team.members?.length ?? (team.full ? 2 : 1)) : 1;
   const maxOcc = listing.max_occupants;
@@ -175,6 +197,59 @@ export default function ListingDetail() {
             )}
           </div>
 
+          {/* ── Owner actions ─────────────────────────────────────────── */}
+          {isOwner && (
+            <div className="flex gap-3 mb-8">
+              <Link
+                to={`/listing/${id}/edit`}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold transition-colors"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                </svg>
+                Edit listing
+              </Link>
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(true)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-sm font-bold transition-colors border border-red-100"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                Delete listing
+              </button>
+            </div>
+          )}
+
+          {/* ── Delete confirmation dialog ─────────────────────────────── */}
+          {showDeleteConfirm && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm px-4">
+              <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-sm w-full">
+                <h3 className="text-xl font-black text-slate-900 mb-2">Delete this listing?</h3>
+                <p className="text-sm text-slate-500 font-medium mb-6">This is permanent and cannot be undone. All photos and messages about this listing will also be removed.</p>
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={handleDelete}
+                    disabled={deleting}
+                    className="flex-1 bg-red-600 text-white font-bold py-3 rounded-xl hover:bg-red-700 disabled:opacity-60 transition-colors"
+                  >
+                    {deleting ? 'Deleting…' : 'Yes, delete'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteConfirm(false)}
+                    disabled={deleting}
+                    className="flex-1 bg-slate-100 text-slate-700 font-bold py-3 rounded-xl hover:bg-slate-200 disabled:opacity-60 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* ── Property detail chips ──────────────────────────────────── */}
           <div className="flex flex-wrap gap-2 mb-8">
             {listing.property_type && (
@@ -233,51 +308,17 @@ export default function ListingDetail() {
 
           {canMessage && !occupancyBlocked && (
             <div className="mt-10 pt-8 border-t border-slate-100">
-              {team?.full ? (
-                <div className="flex flex-col sm:flex-row gap-3 sm:items-stretch">
-                  <Link
-                    to={{
-                      pathname: `/messages/${ownerId}`,
-                      search: new URLSearchParams({
-                        listing: String(listing.id),
-                        contact: 'self',
-                      }).toString(),
-                    }}
-                    state={{ peerName: ownerName }}
-                    className="inline-flex items-center justify-center w-full sm:flex-1 font-bold bg-blue-600 text-white px-8 py-4 rounded-2xl shadow-lg shadow-blue-500/25 hover:bg-blue-700 transition-all active:scale-[0.99] text-center"
-                  >
-                    {t('listing.messageForSelf')}
-                  </Link>
-                  <Link
-                    to={{
-                      pathname: `/messages/${ownerId}`,
-                      search: new URLSearchParams({
-                        listing: String(listing.id),
-                        contact: 'team',
-                      }).toString(),
-                    }}
-                    state={{ peerName: ownerName }}
-                    className="inline-flex items-center justify-center w-full sm:flex-1 font-bold bg-violet-600 text-white px-8 py-4 rounded-2xl shadow-lg shadow-violet-500/25 hover:bg-violet-700 transition-all active:scale-[0.99] text-center"
-                  >
-                    {t('listing.messageAsTeam')}
-                  </Link>
-                </div>
-              ) : (
-                <Link
-                  to={{
-                    pathname: `/messages/${ownerId}`,
-                    search: new URLSearchParams({ listing: String(listing.id) }).toString(),
-                  }}
-                  state={{ peerName: ownerName }}
-                  className="inline-flex items-center justify-center w-full sm:w-auto font-bold bg-blue-600 text-white px-8 py-4 rounded-2xl shadow-lg shadow-blue-500/25 hover:bg-blue-700 transition-all active:scale-[0.99]"
-                >
-                  {t('listing.contactLandlord')}
-                </Link>
-              )}
+              <Link
+                to={{
+                  pathname: `/messages/${ownerId}`,
+                  search: new URLSearchParams({ listing: String(listing.id) }).toString(),
+                }}
+                state={{ peerName: ownerName }}
+                className="inline-flex items-center justify-center w-full sm:w-auto font-bold bg-blue-600 text-white px-8 py-4 rounded-2xl shadow-lg shadow-blue-500/25 hover:bg-blue-700 transition-all active:scale-[0.99]"
+              >
+                {t('listing.contactLandlord')}
+              </Link>
               <p className="mt-3 text-sm text-slate-500 font-medium">{t('listing.contactHint')}</p>
-              {team?.full && (
-                <p className="mt-2 text-sm text-slate-500 font-medium">{t('listing.teamContactHint')}</p>
-              )}
             </div>
           )}
 
