@@ -1,25 +1,51 @@
 ---
 id: security
-title: Security Strategies
-sidebar_position: 3
+title: Security
+sidebar_position: 8
 ---
 
-# Security & Incident Response
+# Security
 
-As specifically defined by Jon's role as Incident Response Lead, we implemented essential security procedures right into our initial build to avoid brute-force and data destruction.
+## Authentication & Password Storage
 
-## 1. Rate Limiting
-We utilize `express-rate-limit` globally on all `/api/` endpoints natively in the Express.js instance. This applies an upper bound (default 400 requests per 15-minute window for a specific IP, configurable via `API_RATE_LIMIT_MAX`). The higher default accommodates message polling and multi-tab development while still defending login routes against basic brute-forcing.
+- Passwords hashed with **bcrypt** (10 salt rounds) — never stored in plain text
+- Auth tokens are **JWTs** signed with `JWT_SECRET` (HS256), 7-day expiry
+- Tokens stored in `localStorage` on the client; sent as `Authorization: Bearer <token>`
+- `authMiddleware` verifies every protected route — no controller sees raw credentials
 
-## 2. Authentication and Authorization
-We have created an `authMiddleware` JWT verification guard. This middleware ensures the user acts autonomously and acts as a layer of trust. In the Listings API (`PUT`, `DELETE`), we've layered another logical check:
+## Email Verification
+
+New accounts are created with `email_verified = false`. Login is blocked (HTTP 403) until the user clicks the verification link sent to their inbox. The link contains a 64-character random hex token with a 24-hour expiry stored in the DB. Resend is available from the login page with anti-enumeration messaging (always HTTP 200).
+
+## Password Reset
+
+Users request a reset by submitting their email. If the account exists and is verified, a **6-digit numeric code** is generated, stored hashed-equivalent in `password_reset_code`, and emailed with a 15-minute expiry (`password_reset_code_expires`). The reset endpoint verifies the code + expiry before updating `password_hash` and clearing the code. The request endpoint always returns HTTP 200 to prevent email enumeration.
+
+## Authorization & IDOR Prevention
+
+Every mutating endpoint checks ownership before acting:
+
 ```js
-  const listingRes = await pool.query('SELECT owner_id FROM listings WHERE id = $1', [id]);
-  if (listingRes.rows[0].owner_id !== req.userId) {
-    return res.status(403).json({ error: 'You do not have permission' });
-  }
+const listing = await pool.query('SELECT owner_id FROM listings WHERE id = $1', [id]);
+if (listing.rows[0].owner_id !== req.userId) {
+  return res.status(403).json({ error: 'You do not have permission' });
+}
 ```
-This entirely prohibits IDOR (Insecure Direct Object Reference).
 
-## 3. SQL Injection Avoidance
-We solely rely on parametrized queries using `pg`'s native placeholders (`$1`, `$2`), effectively decoupling query arguments from interpretation parsing. `zod` and structural validation can be added natively in the next iteration for stricter JSON shaping.
+Role checks (`student` / `landlord` / `admin`) are enforced at the controller level — e.g. only landlords can create listings, only admins can access `/api/reports` management endpoints.
+
+## SQL Injection Prevention
+
+All database queries use **parameterized queries** via `pg`'s native `$1`, `$2` placeholders. User input is never interpolated into query strings.
+
+## Rate Limiting
+
+`express-rate-limit` is applied globally to all `/api/` routes — default 400 requests per 15-minute window per IP, configurable via `API_RATE_LIMIT_MAX`. This defends against brute-force login attempts while accommodating Socket.io polling and multi-tab development.
+
+## CORS
+
+`CORS_ORIGIN` env var restricts allowed origins in production. Socket.io uses the same origin whitelist on the handshake.
+
+## File Uploads
+
+Multer restricts uploads to images only (`image/jpeg`, `image/png`, etc.), max 5 files per request, 5 MB per file. Files are stored in `/uploads/` on the server filesystem.
