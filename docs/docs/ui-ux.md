@@ -296,20 +296,3 @@ The team capacity pill shows the current size out of the **6-member maximum**.
 
 Status dropdown options: `pending`, `reviewed`, `resolved`, `dismissed`.
 
----
-
-## Screenshots
-
-> Place production screenshots in `docs/screenshots/` and they will appear here.
-> Suggested captures:
-
-| Screen | Filename |
-|--------|----------|
-| Home feed with listings | `docs/screenshots/home.png` |
-| Listing detail page | `docs/screenshots/listing-detail.png` |
-| Messages with typing indicator | `docs/screenshots/messages-typing.png` |
-| Team invitation card in chat | `docs/screenshots/messages-team-invite.png` |
-| My Team page (members + chat) | `docs/screenshots/team.png` |
-| Forgot password flow | `docs/screenshots/forgot-password.png` |
-| Profile settings | `docs/screenshots/settings.png` |
-| Admin reports dashboard | `docs/screenshots/admin-reports.png` |
