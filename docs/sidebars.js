@@ -12,6 +12,7 @@ const sidebars = {
       items: [
         'architecture-mvc',
         'backend-implementation',
+        'backend-code',
         'frontend-product',
         'security',
       ],
