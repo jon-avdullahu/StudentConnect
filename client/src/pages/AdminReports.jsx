@@ -122,7 +122,27 @@ export default function AdminReports() {
                   <p className="text-slate-500">
                     <span className="font-semibold">{t('admin.entityType')}:</span> {report.reported_entity_type}
                     {' · '}
-                    <span className="font-semibold">{t('admin.entityId', { id: report.entity_id })}</span>
+                    {report.reported_entity_type === 'listing' ? (
+                      <Link
+                        to={`/listing/${report.entity_id}`}
+                        className="font-semibold text-blue-600 hover:underline"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {t('admin.entityId', { id: report.entity_id })} ↗
+                      </Link>
+                    ) : report.reported_entity_type === 'user' ? (
+                      <Link
+                        to={`/students/${report.entity_id}`}
+                        className="font-semibold text-blue-600 hover:underline"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {t('admin.entityId', { id: report.entity_id })} ↗
+                      </Link>
+                    ) : (
+                      <span className="font-semibold">{t('admin.entityId', { id: report.entity_id })}</span>
+                    )}
                   </p>
                 </div>
                 <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase ${STATUS_COLORS[report.status] || 'bg-slate-100 text-slate-600'}`}>
