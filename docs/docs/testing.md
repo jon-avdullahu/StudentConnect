@@ -8,119 +8,174 @@ sidebar_position: 7
 
 ## Testing Approach
 
-StudentConnect uses a layered testing strategy:
+StudentConnect uses a **server-side integration testing** strategy backed by
+**Jest** and **Supertest**. Tests run against a dedicated test PostgreSQL database
+(`TEST_DATABASE_URL`) and are executed via the `npm test` script in `server/`.
 
-| Layer | Tool | Scope |
-|---|---|---|
-| Unit / Integration | Jest + Supertest | Server-side API route testing against a real test database |
-| Lint | ESLint | Client and server code style checks on every PR |
-| Build verification | Vite build | Ensures the production bundle compiles without errors |
-| End-to-end | Manual walkthrough | Full user journey across all three roles |
-
-All automated tests run in GitHub Actions on every pull request. A failing test or lint error blocks the merge.
+The philosophy:
+- Test **behaviour** through the HTTP API rather than individual model functions, so
+  tests remain meaningful even when the SQL is refactored.
+- Each test suite is **self-contained**: data is set up and torn down within the suite
+  using a shared setup/teardown helper (`server/__tests__/setup.js`).
+- The email service skips sending in `NODE_ENV=test` to avoid external side effects.
+- Rate limiting is disabled in `NODE_ENV=test` so tests can hit endpoints freely.
 
 ---
 
 ## Unit Testing
 
-The server has no pure unit tests for individual model functions in isolation — business logic is thin and lives in controllers. Model methods are effectively covered through the integration tests below.
+There are no isolated unit tests for model functions or utilities at this time.
+Business logic is validated through integration tests that exercise the full HTTP stack,
+which provides high confidence at the route and controller layer.
 
 ---
 
 ## Integration Testing
 
-Integration tests are located in `server/__tests__/` and use **Jest** as the test runner and **Supertest** to make real HTTP requests against the Express app connected to a dedicated test database (`TEST_DATABASE_URL`).
+All integration tests live in `server/__tests__/`.
 
-### Test setup
+### Test Infrastructure
 
-`setup.js` runs `initDb()` before each test file, ensuring the schema is fresh and migrations are applied. Each test uses unique email addresses (via `uniqueEmail()`) to avoid state leakage between tests.
+| File | Role |
+|------|------|
+| `server/__tests__/setup.js` | `beforeAll` / `afterAll` hooks; initialises test DB schema (`initDb()`); creates shared test users via `POST /api/auth/register`; exports helper tokens and IDs |
+| `server/jest.config.js` | Jest configuration; sets `testEnvironment: 'node'`; maps `TEST_DATABASE_URL` |
 
-### Auth API tests (`auth.test.js`)
+### Test Suites
 
-| Test | Expected result |
-|---|---|
-| `POST /api/auth/register` — missing fields | 400 + error message matching `/required/i` |
-| `POST /api/auth/register` — invalid email format | 400 + error matching `/email/i` |
-| `POST /api/auth/register` — password shorter than 6 chars | 400 + error matching `/password/i` |
-| `POST /api/auth/register` — valid payload | 201 + `{ token, user }` in response body |
-| `POST /api/auth/register` — duplicate email | 409 conflict |
-| `POST /api/auth/login` — wrong password | 401 |
-| `POST /api/auth/login` — valid credentials (test env skips email verification) | 200 + JWT token |
-| Protected route — no token | 401 |
-| Protected route — valid token | 200 |
+#### Auth — `auth.test.js`
 
-### Listings API tests (`listings.test.js`)
+| Test | What is verified |
+|------|-----------------|
+| Register with valid data | Returns `201`, JWT, and `emailVerificationRequired: true` |
+| Register duplicate email | Returns `409` |
+| Register missing fields | Returns `400` |
+| Login with unverified email | Returns `403` with `emailVerificationRequired` flag |
+| Login after manual verification | Returns `200` with token |
+| Login wrong password | Returns `401` |
+| Forgot password — valid email | Returns `200` (generic, anti-enumeration) |
+| Forgot password — unknown email | Returns `200` (same generic response) |
+| Reset password — correct code | Returns `200`; new password accepted on next login |
+| Reset password — expired code | Returns `400` |
+| Resend verification | Returns `200` (generic) |
 
-| Test | Expected result |
-|---|---|
-| `GET /api/listings` — public | 200 + array |
-| `GET /api/listings` — with `?search`, `?min_price`, `?max_price` | 200 + array (no error) |
-| `GET /api/listings/:id` — invalid id | 400 |
-| `GET /api/listings/:id` — non-existent id | 404 |
-| `POST /api/listings` — unauthenticated | 401 |
-| `POST /api/listings` — authenticated as student (wrong role) | 403 |
-| `POST /api/listings` — authenticated as landlord, valid payload | 201 + listing object |
-| `PUT /api/listings/:id` — another landlord's listing | 403 |
-| `DELETE /api/listings/:id` — owner | 200 |
+#### Listings — `listings.test.js`
 
-### Health test (`health.test.js`)
+| Test | What is verified |
+|------|-----------------|
+| GET `/api/listings` (unauthenticated) | Returns `200` with array of active listings |
+| GET with `search` filter | Returns only matching listings |
+| GET with `max_price` filter | Excludes listings above threshold |
+| GET with `property_type` filter | Returns only matching type |
+| POST by landlord | Returns `201` with created listing |
+| POST by student | Returns `403` |
+| POST unauthenticated | Returns `401` |
+| PUT — owner updates listing | Returns `200` with updated fields |
+| PUT — non-owner | Returns `403` |
+| DELETE — owner | Returns `200`; listing no longer appears in GET |
+| DELETE — non-owner | Returns `403` |
+| GET `/api/listings/mine` — landlord | Returns `200` with landlord's listings |
+| GET `/api/listings/mine` — student | Returns `403` |
 
-| Test | Expected result |
-|---|---|
-| `GET /healthz` | 200 `{ status: 'ok' }` |
+#### Messages — `messages.test.js`
 
-### Running the tests
+| Test | What is verified |
+|------|-----------------|
+| Student messages landlord with listing | Returns `201`; message stored |
+| Student messages landlord without listing | Returns `403` |
+| Student messages student | Returns `201` |
+| Landlord messages student | Returns `201` |
+| GET conversations — returns threads | Returns `200` with conversation array |
+| GET thread with specific user | Returns `200` with message history |
+| Archive conversation | Returns `200`; thread moves to archived |
+| Unarchive conversation | Returns `200`; thread returns to inbox |
 
-```bash
-cd server
-TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/studentconnect_test npm test
-```
+#### Teams — `teams.test.js`
 
-To run with coverage:
+| Test | What is verified |
+|------|-----------------|
+| GET `/api/teams/mine` — student not in team | Returns `{ team: null }` |
+| Invite student (in-chat invite) | Returns `201`; invitation created |
+| Invite student (direct invite) | Returns `201` |
+| Accept invitation | Returns `200`; both users share team |
+| Decline invitation | Returns `200`; invitation status = `declined` |
+| Cancel invitation | Returns `200`; invitation status = `cancelled` |
+| Invite to full team (6 members) | Returns `400` |
+| POST team chat message | Returns `201`; retrievable via GET chat |
+| Leave team (last member) | Returns `200`; team dissolved |
+| Remove team member | Returns `200`; member no longer in team |
+| Non-student calls `/api/teams/mine` | Returns `{ team: null }` |
 
-```bash
-npm test -- --coverage
-```
+#### Profile — `profile.test.js`
+
+| Test | What is verified |
+|------|-----------------|
+| GET `/api/me/profile` | Returns current user profile |
+| PATCH full name | Returns `200`; updated value reflected |
+| PATCH bio (student) | Returns `200` |
+| PATCH preferences (student) | Returns `200`; preferences stored as JSONB |
+| PATCH bio (landlord) | Returns `400` or field ignored |
+
+#### Reports — `reports.test.js`
+
+| Test | What is verified |
+|------|-----------------|
+| POST report (any authenticated user) | Returns `201` |
+| POST report unauthenticated | Returns `401` |
+| GET reports as admin | Returns `200` with report array |
+| GET reports as student | Returns `403` |
+| PUT status update as admin | Returns `200`; status updated |
+| PUT status update as non-admin | Returns `403` |
+| Invalid status value | Returns `400` |
 
 ---
 
 ## E2E Testing
 
-Full end-to-end testing is documented in the **[E2E Walkthrough](./e2e-walkthrough)** page. It covers all 23 features in linear order across three browser sessions (Student 1, Student 2, Landlord) and includes:
+End-to-end testing is covered by a **manual walkthrough script** documented in the
+[E2E Walkthrough](e2e-walkthrough) page. It covers the full user journey for each role
+(student, landlord, admin) in a live or staging environment.
 
-- Registration and email verification
-- Login, wrong credentials, unverified account
-- Password reset (valid code, wrong code, expired code)
-- Listing creation, editing, search, and filtering
-- Student-to-landlord messaging
-- Real-time read receipts, presence, and typing indicators
-- Roommate team invitation, acceptance, joint messaging, and leave
-- Student directory, public profiles, profile settings
-- Reporting and admin dashboard
-- Language switching and logout
-
-### Automated E2E
-
-No automated browser tests (Playwright / Cypress) are implemented yet. The manual walkthrough covers the same surface. Automated E2E is noted as a future improvement.
+Automated browser-level E2E (e.g., Playwright or Cypress) is not yet implemented.
+The manual script serves as the acceptance test before each production deployment.
 
 ---
 
-## CI Pipeline
+## Running Tests
 
-Every pull request triggers the following GitHub Actions jobs in parallel:
+### Prerequisites
 
+1. A separate PostgreSQL database for testing (set `TEST_DATABASE_URL` in `server/.env`).
+2. Node 20+ installed.
+
+### Commands
+
+```bash
+# Run all server integration tests
+cd server
+npm test
+
+# Run a specific test file
+npx jest auth.test.js
+
+# Run with verbose output
+npx jest --verbose
 ```
-PR opened
-    │
-    ├──► [Server job]
-    │      npm ci
-    │      Spin up Postgres 16 (service container)
-    │      npm test (Jest + Supertest)
-    │
-    └──► [Client job]
-           npm ci
-           eslint .
-           vite build
+
+### CI
+
+Tests run automatically on every push and pull request via the `ci.yml` GitHub Actions
+workflow:
+
+```yaml
+# Excerpt from .github/workflows/ci.yml
+- name: Run server tests
+  run: npm test
+  env:
+    NODE_ENV: test
+    TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+    JWT_SECRET: test-secret
 ```
 
-Both jobs must pass before the PR can be merged. See `.github/workflows/ci.yml` for the full configuration.
+The workflow also runs `npm run lint` and `npm run build` in `client/` to catch
+frontend regressions.

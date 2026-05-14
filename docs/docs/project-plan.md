@@ -8,66 +8,83 @@ sidebar_position: 1
 
 ## Brief Description
 
-StudentConnect is a full-stack web platform that connects university students in Prishtina with landlords offering affordable housing, and helps students find compatible roommates. It replaces the fragmented, informal workflow (Facebook groups, WhatsApp chains, word-of-mouth) with a structured, in-platform experience that covers discovery, communication, and team formation — all in one place.
+**StudentConnect** is a full-stack web platform designed to connect university students with landlords
+offering student accommodation, and to help students find compatible roommates. The platform provides
+a centralised space for listing, discovering, and contacting rental properties — along with a social
+layer that lets students form teams, communicate in real time, and approach landlords together.
 
-## Problem It Solves
+---
 
-University students in Prishtina face three recurring pain points when searching for housing:
+## Problem the Project Solves
 
-1. **No centralized listing platform** — apartments are scattered across social media groups with no search, no filtering, and no price transparency.
-2. **No structured landlord contact** — students message landlords individually through personal channels with no history or context.
-3. **No roommate coordination tool** — students who want to share a flat must self-organize across different apps before approaching a landlord, leading to miscommunication and missed opportunities.
+Finding student housing in a new city is fragmented and stressful. Students scroll through generic
+property sites not targeted to their needs, negotiate individually even when they are looking for
+shared accommodation, and have no structured way to coordinate with potential roommates before
+approaching a landlord.
 
-StudentConnect solves all three in a single application.
+On the landlord side, there is no focused marketplace to reach student tenants — listings compete
+with non-student ads and attract unqualified enquiries.
+
+StudentConnect solves both sides of this problem:
+
+- **Students** get a verified, student-only browsing experience with roommate matching and team
+  messaging built in.
+- **Landlords** get a targeted audience, structured enquiries, and a clear indication of how many
+  students are interested in a property at once.
+
+---
 
 ## Target Users
 
-| Role | Who they are | What they need |
-|---|---|---|
-| **Student** | University student looking for housing or a roommate | Browse listings, message landlords, form a 2-person team, find compatible roommates |
-| **Landlord** | Property owner renting to students | Publish listings with photos, receive and reply to student inquiries |
-| **Admin** | Platform moderator | Review and resolve user-submitted reports on listings, users, or messages |
+| Role | Description |
+|------|-------------|
+| **Student** | A registered university student looking for housing and/or roommates. Can browse listings, send messages, form teams, and manage a public profile. |
+| **Landlord** | A property owner or manager. Can create and manage listings and receive enquiries from individual students or teams. |
+| **Admin** | Platform moderator. Can view and action reports submitted against listings, users, or messages. |
+
+---
 
 ## Main Features
 
-### For Students
-- Browse and search housing listings with price and keyword filters
-- Message landlords directly, scoped to a specific listing
-- Form a 2-person **roommate team** via in-app invitation
-- Send joint team messages to landlords (both names shown)
-- Discover and contact other students via the roommate directory
-- Customize public profile (bio, university, living preferences)
+### Authentication & Accounts
+- Email/password registration with role selection (student or landlord)
+- Email verification required before first login
+- Forgot password via 6-digit code (15-minute expiry)
+- JWT-based session (7-day token) stored in the browser
 
-### For Landlords
-- Publish housing listings with title, description, price, location, and up to 5 photos
-- Receive and reply to messages from individual students or roommate teams
-- Edit or delete their own listings
+### Listings
+- Landlords create property listings with photos (up to 5), price, type, bedrooms, bathrooms,
+  furnished status, utilities included, maximum occupants, and availability date
+- Students browse all active listings with filters: keyword search, price range, property type,
+  bedrooms, furnished status, and maximum occupants
+- Listing detail page includes a photo gallery, full description, and direct contact options
 
-### For Admins
-- View all user-submitted reports in a dashboard
-- Update report status (`pending` → `reviewed` → `resolved` / `dismissed`)
+### Messaging
+- Real-time one-to-one messaging between any two authenticated users, powered by Socket.io
+- Students can message a landlord **individually** or **as a team** (team messaging requires
+  the student to be the team leader and the team size must not exceed the listing's max-occupants)
+- Students can message other students freely (no listing required)
+- Typing indicators, online presence, and read receipts
+- Conversations can be archived per user
 
-### Platform-wide
-- **Email verification** — accounts must verify their email before logging in
-- **Password reset** — 6-digit code sent by email, 15-minute expiry
-- **Real-time messaging** — Socket.io-powered instant message delivery
-- **Presence indicators** — green dot shows which contacts are currently online
-- **Typing indicators** — "X is typing…" shown live in the thread header
-- **Read receipts** — `✓` (sent) / `✓✓` (read) on every message
-- **Bilingual UI** — full English and Albanian (Shqip) support (~160 translation keys)
-- **Content moderation** — any user can report listings, users, or messages
+### Roommate Teams
+- Students can form a team of up to **6 members**
+- Invite flow via in-chat or direct invite (no prior message required)
+- Team internal group chat separate from landlord threads
+- Landlord-facing team conversations aggregated in a "Landlord Convos" view
+- Team leader is the member with the earliest join date
 
-## Technology Stack
+### Profiles
+- Students have a public profile with bio, university, phone, and structured preferences
+  (hobbies, interests, roommate note — all optional)
+- All roles can update full name, university, and phone
 
-| Layer | Technology |
-|---|---|
-| Frontend | Vite + React 19, React Router 7, Tailwind CSS v4 |
-| Backend | Node.js, Express 4, MVC pattern |
-| Real-time | Socket.io |
-| Database | PostgreSQL 16 |
-| Auth | JWT (HS256, 7-day expiry), bcrypt (cost 10) |
-| Email | Nodemailer (Ethereal in dev, SMTP in prod) |
-| File uploads | Multer (disk storage, max 5 × 5 MB) |
-| CI | GitHub Actions (lint + tests + build on every PR) |
-| Hosting | Render (managed Postgres + Node API + static React site) |
-| Docs | Docusaurus → GitHub Pages |
+### Reports & Moderation
+- Any authenticated user can report a listing, user, or message
+- Admins review reports and update their status: `pending → reviewed → resolved / dismissed`
+
+### Platform Reliability
+- Rate limiting: 400 requests per 15-minute window per IP
+- Maintenance mode: returns HTTP 503 on all API routes while keeping `/healthz` reachable
+- Health check endpoint at `GET /healthz`
+- Bilingual interface (English / Albanian) — language persists across sessions

@@ -83,9 +83,11 @@ const config = {
               { label: 'Project Overview', to: '/docs/project-plan' },
               { label: 'Requirements', to: '/docs/requirements' },
               { label: 'System Design', to: '/docs/architecture-mvc' },
-              { label: 'API Reference', to: '/docs/backend-implementation' },
+              { label: 'API & Data Design', to: '/docs/backend-implementation' },
+              { label: 'UI / UX', to: '/docs/ui-ux' },
               { label: 'Testing', to: '/docs/testing' },
               { label: 'Deployment', to: '/docs/deployment' },
+              { label: 'Repository', to: '/docs/repository' },
             ],
           },
           {

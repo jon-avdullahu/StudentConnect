@@ -1,68 +1,285 @@
 ---
 id: frontend-product
-title: Frontend
+title: Frontend — Pages & Components
 sidebar_position: 5
 ---
 
-# Frontend
+# Frontend — Pages & Components
 
-The client is a Vite + React 19 SPA (`/client`) using Tailwind CSS v4 for styling and React Router v7 for routing.
+The React SPA lives in `client/src/`. Routing is handled by React Router v7 and configured
+in `App.jsx`. All HTTP calls go through `api.js`; all real-time events go through the
+Socket.io singleton in `services/socket.js`.
+
+---
+
+## Application Entry Point
+
+| File | Purpose |
+|------|---------|
+| `client/src/main.jsx` | Mounts the app inside `LocaleProvider` → `TeamProvider` → `App` |
+| `client/src/App.jsx` | Declares all client-side routes |
+
+---
+
+## Context Providers
+
+### `LocaleContext` — `context/LocaleContext.jsx`
+
+Provides internationalisation for the entire app.
+
+- Active locale: `"en"` (English) or `"sq"` (Albanian/Shqip)
+- Persisted in `localStorage` under the key `studentconnect_locale`
+- `t(key, vars?)` — resolves a translation key from `i18n/locales.js` and supports
+  variable interpolation
+- Language toggle is available in the Navbar; switching is instant and persists on reload
+
+### `TeamContext` — `context/TeamContext.jsx`
+
+Manages the authenticated student's team state across the whole app.
+
+- Loads team data from `GET /api/teams/mine` on mount
+- Subscribes to Socket.io events and re-emits them as `window` CustomEvents so that
+  individual page components can react without prop-drilling:
+
+| Window Event | Triggered by Socket Event |
+|---|---|
+| `studentconnect-team-message` | `team_message` |
+| `studentconnect-new-message` | `new_message` |
+| `studentconnect-user-online` | `user_online` |
+| `studentconnect-user-offline` | `user_offline` |
+| `studentconnect-typing` | `typing` |
+| `studentconnect-messages-read` | `messages_read` |
+
+- Falls back to polling `GET /api/teams/mine` every **15 seconds** when the socket is
+  disconnected
+
+---
 
 ## Pages
 
-| Route | Component | Description |
-|---|---|---|
-| `/` | `Home` | Listing feed with search, price filters, lazy-load skeletons |
-| `/login` | `Login` | JWT auth; handles unverified email state + resend link; "Forgot password?" link |
-| `/register` | `Register` | Role selection (student / landlord); prompts inbox check after signup |
-| `/verify-email` | `VerifyEmail` | Consumes `?token=` from email link; shows resend form on failure |
-| `/forgot-password` | `ForgotPassword` | Two-step: enter email → receive 6-digit code → enter code + new password |
-| `/create` | `CreateListing` | Landlord-only listing form with photo upload |
-| `/listing/:id` | `ListingDetail` | Full listing view, photo gallery, contact landlord |
-| `/messages` | `Messages` | Conversations sidebar + thread view |
-| `/messages/:userId` | `Messages` | Direct thread; supports `?listing=` and `?team=` params |
-| `/roommates` | `FindRoommates` | Paginated student directory with search |
-| `/students/:id` | `StudentPublicProfile` | Public student profile |
-| `/settings` | `ProfileSettings` | Edit bio, university, preferences |
-| `/admin/reports` | `AdminReports` | Admin-only report management dashboard |
+### `/` — Home (Listing Feed)
 
-## Real-time Features (Messages page)
+**Component:** `pages/Home.jsx`
 
-All real-time features use the Socket.io connection managed by `TeamContext` and forwarded as `window` custom events.
+Displays all active listings in a responsive card grid. Provides a search and filter bar
+(keyword, min/max price, property type, bedrooms, furnished, max occupants). Each card
+links to the listing detail page. Skeleton cards are shown while data loads.
 
-### Presence
-- Online users tracked in `TeamContext` via `online_users` (initial list on connect) and `presence_update` events
-- Green dot shown next to online contacts in the sidebar and thread header
+---
 
-### Typing indicators
-- Client emits `typing_start` on textarea input (debounced 2.5 s), `typing_stop` on blur/send
-- Server forwards to recipient; "X is typing…" shown in thread header
-- Auto-clears after 4 s if stop event is missed
+### `/login` — Login
 
-### Read receipts
-- `✓` on sent messages (delivered)
-- Flips to `✓✓` in green in real time when recipient opens the thread
-- Driven by `messages_read` socket event emitted by the server after DB mark-as-read
+**Component:** `pages/Login.jsx`
 
-## TeamContext
+Email + password form. On success, writes `token` and `user` to `localStorage` and
+dispatches the `studentconnect-auth` custom event so Navbar and other components update.
 
-`src/context/TeamContext.jsx` is the global socket + team state manager:
-- Connects the Socket.io client on login, disconnects on logout
-- Maintains `onlineUsers` (Set of user IDs)
-- Bridges socket events to `window` custom events consumed by `Messages.jsx`
-- Exposes `team`, `loading`, `leaving`, `onlineUsers`, `refresh`, `handleLeaveTeam`
-- Falls back to 15 s polling when socket is disconnected
+Handles two error states:
+- Invalid credentials → red inline error banner
+- Unverified email → amber banner with a "Resend verification email" action
 
-## API Layer
+---
 
-`src/api.js` centralises all `fetch` calls with:
-- `API_BASE` from `VITE_API_URL` env var (empty in dev — Vite proxy handles `/api`)
-- `getAuthHeaders()` — injects `Authorization: Bearer <token>` from localStorage
-- `parseJsonResponse()` — unified error extraction from JSON or plain text responses
+### `/register` — Register
 
-## Visual Standard
+**Component:** `pages/Register.jsx`
 
-- **Tailwind CSS v4** throughout — no custom CSS framework
-- Rounded cards, soft shadows, blue primary palette
-- Skeleton loaders on all data-fetching states
-- Fully responsive — mobile sidebar collapses, thread takes full width
+Two-step registration:
+1. Role selection (`student` / `landlord`)
+2. Full registration form (email, full name, password)
+
+On success, shows a "check your email" confirmation screen. The user cannot log in until
+email is verified.
+
+---
+
+### `/verify-email` — Verify Email
+
+**Component:** `pages/VerifyEmail.jsx`
+
+Reads `?token=` from the URL query string and calls `GET /api/auth/verify-email`. Displays
+success or error feedback, then redirects to Login.
+
+---
+
+### `/forgot-password` — Forgot Password
+
+**Component:** `pages/ForgotPassword.jsx`
+
+Two-step flow on a single page:
+1. Enter email → `POST /api/auth/forgot-password`
+2. Enter 6-digit code + new password → `POST /api/auth/reset-password`
+
+---
+
+### `/listing/:id` — Listing Detail
+
+**Component:** `pages/ListingDetail.jsx`
+
+Displays the full listing: photo gallery (scrollable), all property attributes, and
+contact options.
+
+- **Unauthenticated visitor** — prompted to sign in before contacting
+- **Student (solo)** — "Message Landlord" button opens a DM thread for this listing
+- **Student (team leader)** — additional "Message as Team" button, available when the
+  team size does not exceed `max_occupants`
+- **Landlord (owner)** — Edit and Delete buttons
+- **Any authenticated user** — Report Listing button (via `ReportModal`)
+
+---
+
+### `/create` — Create Listing
+
+**Component:** `pages/CreateListing.jsx`
+
+Multipart form for landlords to create a new listing. Accepts all listing fields and up
+to 5 photo uploads. Non-landlord users and unauthenticated visitors see a redirect or
+access-denied message.
+
+---
+
+### `/listing/:id/edit` — Edit Listing
+
+**Component:** `pages/EditListing.jsx`
+
+Pre-populated edit form for the listing owner. Validates ownership (redirects if the
+JWT user is not the listing owner). Supports replacing or adding photos.
+
+---
+
+### `/my-listings` — My Listings
+
+**Component:** `pages/MyListings.jsx`
+
+Landlord-only page listing all properties created by the authenticated user (all statuses:
+active, inactive, rented). Each card links to the edit page.
+
+---
+
+### `/messages` and `/messages/:userId` — Messages
+
+**Component:** `pages/Messages.jsx`
+
+Split-pane layout:
+- **Left pane** — conversation list (inbox by default; archived view toggled via a tab).
+  Shows presence indicators (green dot), bold unread conversations, and team vs solo
+  thread labels.
+- **Right pane** — message thread with the selected user. Shows `?listing=` context
+  header, typing indicators ("Alice is typing…"), and read receipts (✓ / ✓✓).
+
+**URL params / query strings:**
+
+| Param | Behaviour |
+|-------|-----------|
+| `:userId` | Opens the thread with this user |
+| `?listing=<id>` | Scopes the thread to a specific listing |
+| `?team=true` | Opens the team thread view |
+| `?as_team=1` | Pre-selects "Send as team" mode |
+
+**Additional features:**
+- Inline team invitation card (accept / decline) when `message_type === 'team_invite'`
+- Quick-reply templates for landlords responding to enquiries
+- Archive / Unarchive action per thread
+
+---
+
+### `/team` — My Team
+
+**Component:** `pages/Team.jsx`
+
+Student-only page with four sections:
+
+1. **Current Team** — member list with join date, online status, and a Remove Member
+   button. Leave Team button (with confirm dialog).
+2. **Invitations** — pending incoming and outgoing invitations with Accept / Decline /
+   Cancel actions.
+3. **Find Students** — search box → direct invite (no prior message required).
+4. **Team Chat** — internal group chat with real-time Socket.io delivery.
+5. **Landlord Convos** — list of landlord/listing threads the team has contacted;
+   clicking opens the thread in `/messages`.
+
+---
+
+### `/roommates` — Find Roommates
+
+**Component:** `pages/FindRoommates.jsx`
+
+Student-only paginated directory of other students. Search across name, university, and
+bio. Each card shows avatar, name, university, and bio excerpt, with a "Message" button
+that navigates to `/messages/:userId`.
+
+---
+
+### `/students/:id` — Student Public Profile
+
+**Component:** `pages/StudentPublicProfile.jsx`
+
+Authenticated view of a peer student's public profile (name, university, bio,
+preferences). Includes a Report User button.
+
+---
+
+### `/settings` — Profile Settings
+
+**Component:** `pages/ProfileSettings.jsx`
+
+Editable form loaded from `GET /api/me/profile`. PATCH updates on save.
+Students see additional fields: bio, preferences (hobbies, interests, roommate note).
+All users can update full name, university, and phone.
+
+---
+
+### `/admin/reports` — Admin Reports
+
+**Component:** `pages/AdminReports.jsx`
+
+Client-side role guard (`user.role === 'admin'`). Table of all submitted reports with
+type, reason, status, and a status-update dropdown per row.
+
+---
+
+## Shared Components
+
+| Component | Purpose |
+|-----------|---------|
+| `Navbar.jsx` | Top navigation. Links adapt by role (student: Roommates, Messages, Team pill; landlord: My Listings, Create). Reads auth state from `localStorage` and re-renders on `studentconnect-auth` event. |
+| `ListingCard.jsx` | Reusable card for the listing grid. Uses `assetUrl()` to resolve photo URLs. |
+| `ReportModal.jsx` | Modal dialog that posts a report to `POST /api/reports`. Used on listing detail and student profile pages. |
+
+---
+
+## Client-Side HTTP Helpers — `api.js`
+
+| Function | API call |
+|----------|----------|
+| `fetchListings(filters)` | `GET /api/listings` |
+| `fetchListing(id)` | `GET /api/listings/:id` |
+| `fetchMyListings()` | `GET /api/listings/mine` |
+| `createListing(formData)` | `POST /api/listings` |
+| `updateListing(id, formData)` | `PUT /api/listings/:id` |
+| `deleteListing(id)` | `DELETE /api/listings/:id` |
+| `fetchConversations(archived?)` | `GET /api/messages[?archived=true]` |
+| `fetchMessages(userId, opts)` | `GET /api/messages/:userId` |
+| `sendMessage(body)` | `POST /api/messages` |
+| `archiveConversation(body)` | `POST /api/messages/archive` |
+| `unarchiveConversation(body)` | `DELETE /api/messages/archive` |
+| `fetchStudents(params)` | `GET /api/students` |
+| `fetchStudent(id)` | `GET /api/students/:id` |
+| `fetchMyTeam()` | `GET /api/teams/mine` |
+| `fetchTeamChat()` | `GET /api/teams/chat` |
+| `sendTeamMessage(body)` | `POST /api/teams/chat` |
+| `fetchTeamInvitations()` | `GET /api/teams/invitations` |
+| `inviteToTeam(body)` | `POST /api/teams/invite` |
+| `directInviteToTeam(body)` | `POST /api/teams/direct-invite` |
+| `acceptInvitation(id)` | `POST /api/teams/invitations/:id/accept` |
+| `declineInvitation(id)` | `POST /api/teams/invitations/:id/decline` |
+| `cancelInvitation(id)` | `POST /api/teams/invitations/:id/cancel` |
+| `leaveTeam()` | `POST /api/teams/leave` |
+| `removeTeamMember(userId)` | `DELETE /api/teams/members/:userId` |
+| `fetchLandlordConvos()` | `GET /api/teams/landlord-convos` |
+| `fetchMyProfile()` | `GET /api/me/profile` |
+| `patchMyProfile(body)` | `PATCH /api/me/profile` |
+| `submitReport(body)` | `POST /api/reports` |
+| `fetchReports()` | `GET /api/reports` (admin) |
+| `updateReportStatus(id, status)` | `PUT /api/reports/:id/status` (admin) |
+| `assetUrl(path)` | Prepends `VITE_API_URL` to relative `/uploads/...` paths in production |
