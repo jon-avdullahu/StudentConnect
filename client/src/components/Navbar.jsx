@@ -21,6 +21,11 @@ function isStudentRole(user) {
   return String(r).toLowerCase().trim() === 'student';
 }
 
+function isAdminRole(user) {
+  if (!user) return false;
+  return String(user.role).toLowerCase().trim() === 'admin';
+}
+
 export default function Navbar() {
   const { t } = useLocale();
   const { team } = useTeam();
@@ -121,6 +126,14 @@ export default function Navbar() {
                 >
                   {t('nav.teamPill', { n: team.member_count, max: team.max ?? 6 })}
                   {team.full ? ` ${t('nav.teamFullSuffix')}` : ''}
+                </Link>
+              )}
+              {isAdminRole(user) && (
+                <Link
+                  to="/admin/reports"
+                  className="text-sm font-bold text-white bg-red-600 hover:bg-red-700 px-4 py-2 rounded-full transition-colors shadow-sm"
+                >
+                  Admin Panel
                 </Link>
               )}
               <span className="text-sm font-semibold text-slate-700 hidden sm:block">
