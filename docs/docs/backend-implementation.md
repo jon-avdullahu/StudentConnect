@@ -48,7 +48,7 @@ Register a new user.
 {
   "email": "student@example.com",
   "password": "SecurePass1!",
-  "fullName": "Ana Berisha",
+  "fullName": "Student User",
   "role": "student"
 }
 ```
@@ -156,7 +156,7 @@ Return the authenticated user's basic identity.
 {
   "userId": 42,
   "email": "student@example.com",
-  "full_name": "Ana Berisha",
+  "full_name": "Student User",
   "role": "student",
   "university": "University of Prishtina"
 }
@@ -183,7 +183,7 @@ Update the authenticated user's profile.
 **Request body (all fields optional):**
 ```json
 {
-  "full_name": "Ana Berisha",
+  "full_name": "Student User",
   "university": "University of Prishtina",
   "phone": "+38344000000",
   "bio": "Looking for a quiet flatmate.",

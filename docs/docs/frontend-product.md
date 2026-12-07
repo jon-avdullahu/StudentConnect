@@ -165,7 +165,7 @@ Split-pane layout:
   Shows presence indicators (green dot), bold unread conversations, and team vs solo
   thread labels.
 - **Right pane** — message thread with the selected user. Shows `?listing=` context
-  header, typing indicators ("Alice is typing…"), and read receipts (✓ / ✓✓).
+  header, typing indicators ("Student A is typing…"), and read receipts (✓ / ✓✓).
 
 **URL params / query strings:**
 

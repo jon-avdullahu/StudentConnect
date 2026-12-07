@@ -59,7 +59,7 @@ describe('Listings API', () => {
   test('POST /api/listings — landlord can create a listing without photos', async () => {
     const { res } = await registerUser(app, {
       role: 'landlord',
-      fullName: 'Landlord Larry',
+      fullName: 'Landlord User',
     });
     const create = await request(app)
       .post('/api/listings')

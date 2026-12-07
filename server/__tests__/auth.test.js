@@ -21,7 +21,7 @@ describe('Authentication API', () => {
     const res = await request(app).post('/api/auth/register').send({
       email: 'not-an-email',
       password: 'Password123!',
-      fullName: 'Bob',
+      fullName: 'Test Student',
     });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/email/i);
@@ -31,7 +31,7 @@ describe('Authentication API', () => {
     const res = await request(app).post('/api/auth/register').send({
       email: uniqueEmail('short'),
       password: '123',
-      fullName: 'Bob',
+      fullName: 'Test Student',
     });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/password/i);
@@ -95,14 +95,14 @@ describe('Authentication API', () => {
   });
 
   test('GET /api/me — returns the authenticated user profile', async () => {
-    const { res, body } = await registerUser(app, { fullName: 'Alice Auth' });
+    const { res, body } = await registerUser(app, { fullName: 'Auth User' });
     const me = await request(app)
       .get('/api/me')
       .set('Authorization', `Bearer ${res.body.token}`);
     expect(me.status).toBe(200);
     expect(me.body).toMatchObject({
       email: body.email.toLowerCase(),
-      full_name: 'Alice Auth',
+      full_name: 'Auth User',
       role: 'student',
     });
   });

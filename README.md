@@ -223,15 +223,9 @@ StudentConnect/
 └── render.yaml                 # Render Blueprint (DB + API + client)
 ```
 
-## Team — ShieldSec
+## Author
 
-| Member | Role |
-|---|---|
-| Art Krasniqi | Project Manager |
-| **Jon Avdullahu** | **Backend Developer & Incident Response Lead** |
-| Mert Sylqiq | UI/UX Designer |
-| Nol Ahmedi | QA & Documentation |
-| Taulant Parduzi | Full-Stack Developer |
+**Jon Avdullahu**
 
 ## License
 
