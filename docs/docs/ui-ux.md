@@ -130,15 +130,15 @@ Step 1                              Step 2
 
 ```
 ┌──────────────────────┬──────────────────────────────────────┐
-│  CONVERSATIONS       │  🟢 Alice Johnson                    │
+│  CONVERSATIONS       │  🟢 Student A                        │
 │  [Inbox] [Archived]  │  About listing: Cozy Studio Apt      │
 │  ─────────────────   │  ─────────────────────────────────── │
-│  🟢 Alice Johnson ●  │                    Hi! Is this still │
+│  🟢 Student A ●      │                    Hi! Is this still │
 │  Hey, is it still…   │                    available? ✓✓     │
 │                      │  Yes, come visit                     │
-│  Bob Smith           │  anytime!                            │
+│  Student B           │  anytime!                            │
 │  Sounds great, I'll… │  ─────────────────────────────────── │
-│                      │  Alice is typing…                    │
+│                      │  Student A is typing…                │
 │  👥 Team — Apt #3    │  ─────────────────────────────────── │
 │  We'd like to view…  │  [  Type a message...       ] [Send] │
 └──────────────────────┴──────────────────────────────────────┘
@@ -147,7 +147,7 @@ Step 1                              Step 2
 Features:
 - **Green dot** (🟢) — online presence indicator
 - **Bold** — unread conversations
-- **Typing indicator** — "Alice is typing…" banner
+- **Typing indicator** — "Student A is typing…" banner
 - **Read receipts** — `✓` sent, `✓✓` read
 - **Team threads** — labelled with 👥 in the conversation list
 
@@ -157,11 +157,12 @@ Features:
 
 ```
 ┌─────────────────────────────────────────────────┐
-│  🟢 Bob Smith                                   │
+│  🟢 Student B                                   │
 │  ─────────────────────────────────────────────  │
 │       ┌─────────────────────────────────┐       │
 │       │  🤝 Team Invitation             │       │
-│       │  Bob wants to be your roommate  │       │
+│       │  Student B wants to be your     │       │
+│       │  roommate                       │       │
 │       │  [  Join Team  ]  [  Decline  ] │       │
 │       └─────────────────────────────────┘       │
 │  ─────────────────────────────────────────────  │
@@ -184,27 +185,27 @@ The team capacity pill shows the current size out of the **6-member maximum**.
 │  My Team                                             │
 │  ────────────────────────────────────────────────    │
 │  Members (3 / 6)                                     │
-│  👑 Ana Berisha  (leader) ● online                   │
-│     Blerim Krasniqi       ● online     [Remove]      │
-│     Sara Gashi            ○ offline    [Remove]      │
+│  👑 Student A    (leader) ● online                   │
+│     Student B             ● online     [Remove]      │
+│     Student C             ○ offline    [Remove]      │
 │  [🚪 Leave Team]                                    │
 │  ────────────────────────────────────────────────    │
 │  Pending Invitations                                 │
-│  → Invited: Driton Morina   [Cancel]                 │
-│  ← From: Lira Haliti        [Accept] [Decline]       │
+│  → Invited: Student D       [Cancel]                 │
+│  ← From: Student E          [Accept] [Decline]       │
 │  ────────────────────────────────────────────────    │
 │  Find Students     🔍 Search by name...              │
-│  👤 Driton Morina  UP  [Invite]                      │
-│  👤 Lira Haliti    UP  [Invite]                      │
+│  👤 Student D      UP  [Invite]                      │
+│  👤 Student E      UP  [Invite]                      │
 │  ────────────────────────────────────────────────    │
 │  Team Chat                                           │
-│  Ana: Anyone free Friday for viewing?                │
-│  Blerim: Yes, after 3pm works 👍                     │
+│  Student A: Anyone free Friday for viewing?          │
+│  Student B: Yes, after 3pm works 👍                  │
 │  [ Type a message...                    ] [Send]     │
 │  ────────────────────────────────────────────────    │
 │  Landlord Conversations                              │
-│  🏠 Cozy Studio Apt — Mrs Hoxha  [Open →]           │
-│  🏠 2BR Near Campus — Mr Sejdiu  [Open →]           │
+│  🏠 Cozy Studio Apt — Landlord A  [Open →]           │
+│  🏠 2BR Near Campus — Landlord B  [Open →]           │
 └──────────────────────────────────────────────────────┘
 ```
 
