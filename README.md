@@ -148,8 +148,10 @@ GitHub Actions runs all of the above on every PR — see [`.github/workflows/ci.
 
 ## Deployment
 
-The repo includes a **Render Blueprint** (`render.yaml`) that provisions the full stack —
-managed Postgres, the API web service, and the static client — in one click.
+The repo includes a **Render Blueprint** (`render.yaml`) that provisions the API web service
+and the static client. Postgres is created separately and its connection string is set as
+`DATABASE_URL` on the API: Render's free Postgres expires after 30 days, so the Blueprint
+deliberately does not manage it.
 
 After connecting the repo to Render, every merge to `main` triggers an automatic redeploy.
 Full step-by-step instructions including Cloudinary and SendGrid setup are in
@@ -171,7 +173,7 @@ Full reference across 7 route groups is in [`docs/docs/backend-implementation.md
 | `POST` | `/api/teams/chat` | ✓ student | Post to the team's internal group chat |
 | `POST` | `/api/reports` | ✓ | Report a listing, user, or message |
 | `GET` | `/api/reports` | ✓ admin | List all reports |
-| `GET` | `/healthz` | – | Server health check |
+| `GET` | `/healthz` | – | Health check (`503` while the database is unreachable) |
 
 ## Security
 
@@ -220,7 +222,7 @@ StudentConnect/
 │   ├── workflows/ci.yml        # PR pipeline (tests + lint + build)
 │   ├── workflows/deploy.yml    # Auto-deploy on merge to main
 │   └── workflows/docs.yml      # Docs → GitHub Pages
-└── render.yaml                 # Render Blueprint (DB + API + client)
+└── render.yaml                 # Render Blueprint (API + client)
 ```
 
 ## Author
