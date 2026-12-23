@@ -1,7 +1,7 @@
 # Render Blueprint — provisions the entire StudentConnect production stack:
-#   1. PostgreSQL managed database
-#   2. Node.js web service for the Express API
-#   3. Static site for the Vite-built React client
+#   1. Node.js web service for the Express API
+#   2. Static site for the Vite-built React client
+#   (PostgreSQL is provisioned separately — see note below)
 #
 # To deploy:
 #   1. Push this file to your GitHub repo's main branch
@@ -9,13 +9,10 @@
 #   3. Render reads render.yaml and creates everything automatically
 #   4. Auto-deploys are enabled by default for every push to main
 
-databases:
-  - name: studentconnect-db
-    plan: free
-    region: frankfurt # MUST match the API service's region — Render's internal
-                       # Postgres DNS only resolves within the same region.
-    databaseName: studentconnect
-    user: studentconnect
+# The database is NOT managed by this Blueprint. Render's free Postgres expires
+# 30 days after creation, and a Blueprint that still declares a deleted database
+# recreates it empty on the next sync and re-points DATABASE_URL at it.
+# Provision Postgres separately and set DATABASE_URL on the API service by hand.
 
 services:
   # ---------------------------------------------------------------------------
@@ -35,9 +32,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: studentconnect-db
-          property: connectionString
+        sync: false # set in the Render dashboard: Postgres connection string
       - key: JWT_SECRET
         generateValue: true
       - key: API_RATE_LIMIT_MAX

@@ -4,6 +4,7 @@ const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 
 const { authMiddleware } = require('./middleware/auth');
+const { isDbReady, pingDb } = require('./db');
 
 function maintenanceEnabled() {
   if (process.env.NODE_ENV === 'test') return false;
@@ -72,8 +73,23 @@ function createApp() {
     res.json({ message: 'StudentConnect API is running' });
   });
 
-  app.get('/healthz', (_req, res) => {
-    res.json({ status: 'ok', uptime: process.uptime() });
+  // 503 while the database is unreachable, so a deploy with a broken
+  // DATABASE_URL fails Render's health check instead of going live.
+  app.get('/healthz', async (_req, res) => {
+    const database = isDbReady() && (await pingDb());
+    res.status(database ? 200 : 503).json({
+      status: database ? 'ok' : 'unavailable',
+      database,
+      uptime: process.uptime(),
+    });
+  });
+
+  // Until the schema is initialised, answer API calls immediately with a
+  // clear error rather than letting them hang on the connection pool.
+  app.use('/api', (_req, res, next) => {
+    if (isDbReady()) return next();
+    res.set('Retry-After', '30');
+    res.status(503).json({ error: 'Database unavailable. Please try again shortly.' });
   });
 
   app.use('/api/auth', require('./routes/auth'));

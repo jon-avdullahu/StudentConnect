@@ -33,16 +33,20 @@ const app = createApp();
 const httpServer = http.createServer(app);
 socketService.init(httpServer);
 
-const start = async () => {
+// Listen straight away so the platform sees a live process and requests get
+// a fast 503 (see app.js) instead of timing out. Then keep retrying the
+// database with backoff rather than exiting into a crash loop.
+const connectDb = async (attempt = 1) => {
   try {
     await initDb();
-    httpServer.listen(PORT, () => {
-      console.log(`Server running on port ${PORT} (NODE_ENV=${process.env.NODE_ENV || 'development'})`);
-    });
   } catch (err) {
-    console.error('Failed to start server:', err.message);
-    process.exit(1);
+    const delay = Math.min(5000 * attempt, 30000);
+    console.error(`Database init failed (attempt ${attempt}): ${err.message}. Retrying in ${delay / 1000}s.`);
+    setTimeout(() => connectDb(attempt + 1), delay);
   }
 };
 
-start();
+httpServer.listen(PORT, () => {
+  console.log(`Server running on port ${PORT} (NODE_ENV=${process.env.NODE_ENV || 'development'})`);
+  connectDb();
+});

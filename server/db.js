@@ -52,9 +52,26 @@ const pool = new Pool(
         password: String(parsed.password ?? ''),
         database: parsed.database,
         ssl,
+        // Fail fast instead of hanging when the database host is unreachable.
+        connectionTimeoutMillis: 5000,
       }
-    : { connectionString: undefined }
+    : { connectionString: undefined, connectionTimeoutMillis: 5000 }
 );
+
+// Set once initDb() has finished. The app uses it to answer 503 instead of
+// hanging (or crashing) while the database is unreachable.
+let dbReady = false;
+const isDbReady = () => dbReady;
+
+// Cheap liveness probe for /healthz. Resolves true/false, never throws.
+const pingDb = async () => {
+  try {
+    await pool.query('SELECT 1');
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 pool.on('error', (err) => {
   console.error('Unexpected Postgres pool error:', err.message);
@@ -260,10 +277,11 @@ const initDb = async () => {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
+    dbReady = true;
     console.log('Database ready.');
   } finally {
     client.release();
   }
 };
 
-module.exports = { pool, initDb };
+module.exports = { pool, initDb, isDbReady, pingDb };

@@ -21,6 +21,7 @@ describe('Health and root endpoints', () => {
     const res = await request(app).get('/healthz');
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');
+    expect(res.body.database).toBe(true);
     expect(typeof res.body.uptime).toBe('number');
   });
 });

@@ -55,7 +55,7 @@ StudentConnect/
 │       ├── deploy.yml       # Render deploy hooks
 │       └── docs.yml         # Docusaurus → GitHub Pages
 │
-├── render.yaml              # Render Blueprint (DB + API + client)
+├── render.yaml              # Render Blueprint (API + client)
 └── package.json             # Root: concurrently dev scripts
 ```
 

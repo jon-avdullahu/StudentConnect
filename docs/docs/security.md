@@ -160,8 +160,10 @@ maintenance windows without taking down monitoring.
 
 ### Health Check Endpoint
 
-A lightweight endpoint (`/healthz`) exists solely to confirm the server is running. It
-is excluded from rate limiting and maintenance mode. External monitors can poll this
+A lightweight endpoint (`/healthz`) confirms the server is running and can reach the
+database (it returns `503` otherwise, so a deploy with a broken `DATABASE_URL` fails
+Render's health check instead of going live). It is excluded from rate limiting and
+maintenance mode. External monitors can poll this
 without affecting real users or consuming their rate-limit quota.
 
 ---

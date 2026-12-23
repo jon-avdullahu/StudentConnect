@@ -170,4 +170,4 @@ Open two incognito windows to simulate multiple users simultaneously.
 | 12.4 | Upload a `.exe` file as a listing photo | Upload rejected; `400` returned |
 | 12.5 | Upload a file > 5 MB | Upload rejected |
 | 12.6 | Submit 400+ rapid requests to `/api/listings` | Subsequent requests return `429 Too Many Requests` |
-| 12.7 | Visit `GET /healthz` | Returns `{ status: "ok", uptime: ... }` |
+| 12.7 | Visit `GET /healthz` | Returns `{ status: "ok", database: true, uptime: ... }` |

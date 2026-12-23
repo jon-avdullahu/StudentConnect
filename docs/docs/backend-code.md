@@ -60,7 +60,7 @@ importable in tests without binding a port.
 | `/api/teams` | `routes/teams.js` |
 | `/api/reports` | `routes/reports.js` |
 | `GET /api/me` | Inline in `app.js` — returns basic identity from JWT |
-| `GET /healthz` | Inline in `app.js` — returns `{ status, uptime }` |
+| `GET /healthz` | Inline in `app.js` — returns `{ status, database, uptime }`; `503` while the database is unreachable |
 | `GET /` | Inline in `app.js` — API running confirmation |
 
 ---
