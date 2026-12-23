@@ -113,12 +113,16 @@ The `render.yaml` defines most settings automatically, but several variables are
 
 ## Step 6 — Create the Admin Account
 
-The admin account must be seeded using the `seed-admin` script. SSH into the API
-service via the Render Shell tab, or run locally against the production `DATABASE_URL`:
+The admin account must be seeded using the `seed-admin` script. Render's Shell tab is
+not available on the free plan, so run it from `server/` on your own machine with
+`DATABASE_URL` set to the database's **External Database URL** (Render dashboard →
+database → Connect). The script marks the admin's email as verified, since login
+rejects unverified accounts.
 
 ```bash
 # Create a new admin user
-ADMIN_EMAIL=admin@yourdomain.com ADMIN_PASSWORD=<strong-password> node scripts/seed-admin.js
+DATABASE_URL='<external-url>' NODE_ENV=production \
+  ADMIN_EMAIL=admin@yourdomain.com ADMIN_PASSWORD=<strong-password> npm run seed-admin
 
 # Or promote an existing user to admin
 PROMOTE_EMAIL=existing@user.com node scripts/seed-admin.js
