@@ -24,17 +24,19 @@ async function run() {
       console.error(`No user found with email: ${PROMOTE_EMAIL}`);
       process.exit(1);
     }
-    await pool.query('UPDATE users SET role = $1 WHERE email = $2', ['admin', PROMOTE_EMAIL.toLowerCase()]);
+    await pool.query('UPDATE users SET role = $1, email_verified = TRUE WHERE email = $2', ['admin', PROMOTE_EMAIL.toLowerCase()]);
     console.log(`Promoted ${PROMOTE_EMAIL} to admin.`);
   } else {
     const existing = await pool.query('SELECT id FROM users WHERE email = $1', [ADMIN_EMAIL.toLowerCase()]);
     if (existing.rowCount > 0) {
-      await pool.query('UPDATE users SET role = $1 WHERE email = $2', ['admin', ADMIN_EMAIL.toLowerCase()]);
+      await pool.query('UPDATE users SET role = $1, email_verified = TRUE WHERE email = $2', ['admin', ADMIN_EMAIL.toLowerCase()]);
       console.log(`User ${ADMIN_EMAIL} already exists — role updated to admin.`);
     } else {
       const hash = await bcrypt.hash(ADMIN_PASSWORD, 10);
       await pool.query(
-        'INSERT INTO users (email, password_hash, full_name, role) VALUES ($1, $2, $3, $4)',
+        // Marked verified: login rejects unverified accounts, and a seeded
+        // admin address may not be able to receive the verification email.
+        'INSERT INTO users (email, password_hash, full_name, role, email_verified) VALUES ($1, $2, $3, $4, TRUE)',
         [ADMIN_EMAIL.toLowerCase(), hash, 'Admin', 'admin']
       );
       console.log(`Admin user created: ${ADMIN_EMAIL}`);
